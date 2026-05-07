@@ -117,16 +117,16 @@ The preprocessed dataset (`FSR_dataset_0410/`) contains:
 
 Frequency grid: 2.0–16.0 GHz, 141 points (0.1 GHz spacing).
 
-Design parameters (physical units):
-| Key | Description |
-|---|---|
-| `d` | Substrate thickness |
-| `diff_r` | Difference r − r_sq_sm |
-| `gap_sq` | Square gap size |
-| `r_sq` | Square patch resistance |
-| `r_sq_sm` | Square patch resistance (Smith chart) |
-| `t_sublayer` | Sublayer thickness |
-| `w_sq_sm` | Square patch width |
+Design parameters (code → paper notation):
+| Code Key | Paper Symbol | Physical Description |
+|---|---|---|
+| `d` | *d* | Substrate thickness |
+| `diff_r` | *d*<sub>r1</sub> | Difference r − r_sq_sm (resistive layer spacing) |
+| `gap_sq` | *gap* | Square gap size between elements |
+| `r_sq` | *r*<sub>s</sub> | Sheet resistance of square patch |
+| `r_sq_sm` | *r*<sub>q</sub> | Equivalent resistance (Smith chart derived) |
+| `t_sublayer` | *h*<sub>2</sub> | Sublayer (dielectric) thickness |
+| `w_sq_sm` | *w*<sub>q</sub> | Square patch width |
 
 ## Output Directories
 
