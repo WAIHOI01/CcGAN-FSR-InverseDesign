@@ -23,18 +23,11 @@ L_OUT = 141
 # 1. 载入数据
 # ======================
 def load_data():
-    data_S11 = np.load('../FSR_dataset0603/FSR_S11_0610.npy')
-    data_S21 = np.load('../FSR_dataset0603/FSR_S21_0610.npy')
-    data_AR  = np.load('../FSR_dataset0603/FSR_AR_0610.npy')
-    
-    obj = np.load('../FSR_dataset0603/FSR_band_labels_from_physics_0112.npy', allow_pickle=True).item()
-    keep_idx    = obj["keep_idx"].astype(np.int64)
-    band_labels = obj["band_labels"].astype(np.float32)
+    data_S11 = np.load('../dataset/FSR_S11_all.npy')
+    data_S21 = np.load('../dataset/FSR_S21_all.npy')
+    data_AR  = np.load('../dataset/FSR_AR_all.npy')
+    band_labels = np.load('../dataset/FSR_label_all.npy').astype(np.float32)
 
-    data_S11 = data_S11[keep_idx]
-    data_S21 = data_S21[keep_idx]
-    data_AR  = data_AR[keep_idx]
-    
     return data_S11, data_S21, data_AR, band_labels
 
 # ======================
@@ -206,7 +199,7 @@ def main():
     parser.add_argument("--log_interval_epoch", type=int, default=10)
     parser.add_argument("--plot_interval_epoch", type=int, default=100)
     parser.add_argument("--save_interval_epoch", type=int, default=1000)
-    parser.add_argument("--data_disc", type=str, default="../sweep_0306/cGAN_conv_baseline")
+    parser.add_argument("--data_disc", type=str, default="../model/cGAN_baseline")
     
     parser.add_argument("--num_workers", type=int, default=0)
     opt, _ = parser.parse_known_args()

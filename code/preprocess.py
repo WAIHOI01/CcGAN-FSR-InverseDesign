@@ -5,7 +5,7 @@ from pathlib import Path
 PYCODE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = PYCODE_DIR.parent
 SRC_DIR = PROJECT_ROOT / "FSR_dataset_0326"
-OUT_DIR = PROJECT_ROOT / "FSR_dataset_0410"
+OUT_DIR = PROJECT_ROOT / "dataset"
 
 KEYS_1_2 = [
     "R_ohm", "d", "d_c", "diff_r", "diff_sm", "diff_sq", "gap_2", "gap_sq",
