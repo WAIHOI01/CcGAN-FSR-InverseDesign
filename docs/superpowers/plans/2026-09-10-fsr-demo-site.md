@@ -1261,7 +1261,10 @@ def test_slice_header(small_slice):
 def test_only_valid_cells_are_stored(small_slice):
     blob, _ = small_slice
     head = unpack_header(blob)
-    assert 0 < head["count"] < GRID_N * GRID_N  # sparse: some cells are invalid
+    # Bound against SMALL_GRID, not GRID_N: the slice only covers an 8x8 sub-grid,
+    # so `count < 71*71` would hold even if every one of the 64 cells were stored
+    # and the "sparse" claim this test exists to make would go untested.
+    assert 0 < head["count"] < SMALL_GRID * SMALL_GRID  # sparse: some cells are invalid
 
 
 def test_cells_outside_the_small_grid_are_invalid(small_slice):
@@ -1287,7 +1290,11 @@ def test_stored_curve_matches_generator_within_quantisation(engine, small_slice)
                 stored[(k_pb, k_ab)] = cell
 
     assert stored, "expected at least one valid cell"
-    keys = list(stored)[:6]
+    # Regenerate ALL stored cells, not a subset: on CUDA the ConvTranspose stack
+    # selects its cuDNN algorithm per batch size, so a different batch yields curves
+    # shifted by ~0.007 — far beyond the 1/255 quantisation tolerance. Matching
+    # build_slice's chunk batch size makes fresh[i] bit-identical to the stored source.
+    keys = list(stored)
 
     labels = np.stack(
         [
@@ -1311,11 +1318,16 @@ def test_recommended_entries_reference_stored_cells(small_slice):
         assert get_cell(blob, k_pb, k_ab) is not None
         assert 0.0 <= entry["score"] <= 1.0
 
+    # Rank order feeds the demo's "recommended" buttons, so it is part of the
+    # contract rather than incidental. (Ruling R13 governs how they are *presented*;
+    # the ordering itself still has to be sorted.)
+    scores = [e["score"] for e in meta["recommended"]]
+    assert scores == sorted(scores, reverse=True), scores
+
 
 def test_writes_fixture_for_the_node_test(small_slice):
     """Emit a tiny .bin plus expected values for the cross-language test."""
     blob, _ = small_slice
-    os.makedirs(FIXTURE_DIR, exist_ok=True)
 
     expected = {}
     for k_pb in range(SMALL_GRID):
@@ -1333,14 +1345,34 @@ def test_writes_fixture_for_the_node_test(small_slice):
 
     bin_path = os.path.join(FIXTURE_DIR, "tiny.bin")
     json_path = os.path.join(FIXTURE_DIR, "tiny_expected.json")
-    with open(bin_path, "wb") as fh:
-        fh.write(blob)
-    with open(json_path, "w", encoding="utf-8") as fh:
-        json.dump(
-            {"grid_n": GRID_N, "small_grid": SMALL_GRID, "cells": expected},
-            fh,
-            indent=2,
-        )
+    payload = {"grid_n": GRID_N, "small_grid": SMALL_GRID, "cells": expected}
+
+    # The fixture is TRACKED, and generate_curves is not bit-stable across devices
+    # or torch versions (cuDNN picks its ConvTranspose algorithm per device). Writing
+    # unconditionally would silently rewrite the committed golden bytes on any machine
+    # that differs from the canonical CUDA one, leaving a dirty tree and quietly
+    # changing what Task 8 verifies. Bootstrap when absent; refuse to clobber.
+    if os.path.exists(bin_path) and os.path.exists(json_path):
+        with open(bin_path, "rb") as fh:
+            current_bin = fh.read()
+        with open(json_path, "r", encoding="utf-8") as fh:
+            current_json = json.load(fh)
+        if current_bin != blob or current_json != payload:
+            pytest.fail(
+                "tests/fixtures/tiny.bin no longer matches what this run produces.\n"
+                "That is expected when the device, torch version, or cuDNN algorithm\n"
+                "selection changes - generate_curves is not bit-stable across them.\n"
+                "The fixture is committed so Task 8's Node test runs on a fresh clone,\n"
+                "so regenerating it must be deliberate:\n"
+                "    rm demo/tests/fixtures/tiny.bin demo/tests/fixtures/tiny_expected.json\n"
+                "then re-run this test and commit the result."
+            )
+    else:
+        os.makedirs(FIXTURE_DIR, exist_ok=True)
+        with open(bin_path, "wb") as fh:
+            fh.write(blob)
+        with open(json_path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
 
     # A step that only writes files can never fail, which makes it useless as a
     # test. Assert the fixture is one the Node cross-language test can actually use.
@@ -1406,6 +1438,18 @@ DEFAULT_OUT_DIR = os.path.join(DEMO_DIR, "data")
 RECOMMENDED_PER_SLICE = 3
 DEFAULT_CHUNK = 256
 
+# Display names live here rather than inline in build_manifest so there is one
+# source of truth: the assert fails at import if a model id is ever added to
+# MODEL_IDS without a label, instead of the frontend silently rendering ""
+# and the UI falling back to the raw id.
+MODEL_LABELS = {
+    "cgan": "cGAN",
+    "ccgan_hard": "CcGAN-Hard",
+    "ccgan_soft": "CcGAN-Soft",
+    "cddpm": "cDDPM",
+}
+assert set(MODEL_LABELS) == set(MODEL_IDS), "MODEL_LABELS must cover every MODEL_IDS entry"
+
 
 def slice_filename(model_id, pb_bw, ab_bw):
     return f"{model_id}_pb{pb_bw:.1f}_ab{ab_bw:.1f}.bin"
@@ -1448,8 +1492,9 @@ def build_slice(engine, model_id, pb_bw, ab_bw, grid_n=GRID_N, chunk=DEFAULT_CHU
         scored = score_cells(engine, dequant, params)
 
         for i, key in enumerate(chunk_coords):
-            # Store the *dequantised* curve so the file is exactly self-consistent:
-            # params and score were both derived from these bytes.
+            # Store the QUANTISED uint8 curve. params and score were both derived
+            # from dequantize_curve() of these exact bytes, so the file is exactly
+            # self-consistent: re-deriving from the stored bytes reproduces them.
             cells[key] = (quant[i].reshape(-1), params[i].astype(np.float32))
             scores[key] = float(scored["score"][i])
 
@@ -1480,12 +1525,7 @@ def build_manifest(engine, slices):
             for name, lo, hi in zip(PARAM_KEYS, engine.data_min, engine.data_max)
         },
         "model_order": list(MODEL_IDS),
-        "model_labels": {
-            "cgan": "cGAN",
-            "ccgan_hard": "CcGAN-Hard",
-            "ccgan_soft": "CcGAN-Soft",
-            "cddpm": "cDDPM",
-        },
+        "model_labels": {mid: MODEL_LABELS[mid] for mid in MODEL_IDS},
         "pb_bw_levels": list(PB_BW_LEVELS_GHZ),
         "ab_bw_levels": list(AB_BW_LEVELS_GHZ),
         "slices": slices,
@@ -1497,7 +1537,7 @@ def main():
     parser.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
     parser.add_argument("--models", default=",".join(MODEL_IDS))
     parser.add_argument("--limit", type=int, default=0,
-                        help="use only the first N grid columns (smoke runs)")
+                        help="build an N x N sub-grid instead of the full 71 x 71 (smoke runs)")
     parser.add_argument("--chunk", type=int, default=DEFAULT_CHUNK)
     parser.add_argument("--dry-run", action="store_true")
     opt = parser.parse_args()
@@ -1508,7 +1548,8 @@ def main():
             raise SystemExit(f"unknown model id: {model_id}")
 
     grid_n = opt.limit if opt.limit else GRID_N
-    os.makedirs(opt.out_dir, exist_ok=True)
+    if not opt.dry_run:
+        os.makedirs(opt.out_dir, exist_ok=True)
 
     print(f"loading engine for {model_ids} (grid_n={grid_n}) ...")
     engine = load_engine(model_ids)
@@ -1534,7 +1575,7 @@ def main():
                     "pb_bw": pb_bw,
                     "ab_bw": ab_bw,
                     "count": head["count"],
-                    "bytes": PAYLOAD_OFFSET + head["count"] * CELL_BYTES,
+                    "bytes": len(blob),
                     "recommended": meta["recommended"],
                 })
                 print(
@@ -1550,8 +1591,11 @@ def main():
             fh.write("\n")
 
     total = sum(s["bytes"] for s in slices)
-    print(f"\ndone: {len(slices)} slices, {total / 1e6:.1f} MB total")
-    print(f"manifest -> {manifest_path}")
+    if opt.dry_run:
+        print(f"\ndry run: {len(slices)} slices, {total / 1e6:.1f} MB total (nothing written)")
+    else:
+        print(f"\ndone: {len(slices)} slices, {total / 1e6:.1f} MB total")
+        print(f"manifest -> {manifest_path}")
 
 
 if __name__ == "__main__":
@@ -3005,6 +3049,8 @@ git commit -m "docs(demo): usage README and recording storyboard"
 | 5 | §5 样式细节未定 | 深色主题、`--fsr-h` 控制揭晓动画 | spec 只定了版式与动画意图，配色由本计划补全；改配色只需动 `style.css` 的 `:root` |
 | 6 | §4.4 header 只列到 `pb_bw`/`ab_bw`（4+2+2+1+1+4+4 = 18B） | header 补两个字段：`payload_offset u32 @18`、`count u32 @22`，再补 6 字节保留位凑满 **32B**（Task 3/8） | §4.4 是格式草图，没写"其后 N 字节留空"，照抄会得到一个 18B header、`payload_start` 落在 20182 而非 20196 —— 索引与 payload 整体前移 14 字节。显式写入 `payload_offset` 让格式自描述，JS 读端不必硬编码 20196，且能据此校验。Python 与 JS 两侧已核对一致（`getUint32(18)` / `getUint32(22)`） |
 | 7 | §7 未规定冒烟网格大小 | Task 6 的小切片夹具改用 **`pb_bw=0.4, ab_bw=0.7`**（而非 `0.8/1.4`）；冒烟跑 `--limit 4` 改为 **`--limit 12`** | 小网格上带心只铺到 `2.0 + 0.2*(grid_n-1)` GHz，两条带要分离需带心相隔 `≥ (pb_bw+ab_bw)/0.2` 个格。实测 8×8 下 `0.8/1.4` 需要 11 格间距，**0 有效格**，8 个测试里 3 个直接失败；`0.4/0.7` 只要 6 格，得 16/64。同理 `--limit 4` 的 9 片全是 0 有效格，是空心冒烟；`--limit 12` 实测 8/9 片非空（174 格），剩 1 片空正好覆盖 `build_slice` 的空切片分支。**全量 71×71 不受影响**（`0.8/1.4` 有 3540 有效格）。Task 8 的 JS 读端不锁带宽，夹具换带宽对它透明 |
+| 8 | §7 未规定夹具写盘语义 | `test_writes_fixture_for_the_node_test` 改为**存在即比对、不一致则 `pytest.fail`**，仅缺失时写入（Task 6 复审后修正） | 原实现每次运行都无条件覆写 `tiny.bin` / `tiny_expected.json`，而这两个文件**已入库**。`generate_curves` 的输出不是跨设备/跨 torch 版本逐字节稳定的（cuDNN 按设备选 ConvTranspose 算法，见偏差 2 的实测 ~0.007）。在换机器或升级 torch 后跑一次测试，就会**静默改写入库的黄金夹具**、留下脏工作区，并悄悄改变 Task 8 实际校验的内容。改成"缺失才写、不一致就大声失败"后，漂移变成一条带处置说明的失败信息，而不是一次会被 `git add -A` 带走的静默改写 |
+| 9 | ——（复审附带的小修） | Task 6 的 6 处小修：注释更正为"存的是量化后的 uint8"；`test_only_valid_cells_are_stored` 上界改为 `SMALL_GRID * SMALL_GRID`；`--dry-run` 不再建目录、末尾打印如实区分 dry run；`--limit` 帮助文本改为"N×N 子网格"；`model_labels` 提为模块级 `MODEL_LABELS` 并加断言；`recommended` 补降序断言 | 逐条都是"文字与代码不符"或"断言恒真"。其中 `count < GRID_N*GRID_N` 写在 8×8 切片上恒成立，这个测试本来要证明的"稀疏"其实从未被验证；`recommended` 的排名是推荐按钮的数据来源，属于契约而非细节，之前没有任何断言覆盖 |
 
 ---
 
