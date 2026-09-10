@@ -1086,7 +1086,7 @@ def test_params_in_range_rejects_out_of_range(engine):
     assert params_in_range(engine, good)
 
 
-def test_self_consistency_is_one_for_a_perfect_match(engine, sample):
+def test_self_consistency_is_bounded(engine, sample):
     curve, _ = sample
     score = self_consistency(engine, np.stack([curve]))
     assert score.shape == (1,)
@@ -1104,7 +1104,7 @@ def test_self_consistency_penalises_a_mismatched_curve(engine, sample):
 
 def test_score_cells_shape_and_bounds(engine, sample):
     curve, params = sample
-    out = score_cells(engine, np.stack([curve]), np.stack([params]))
+    out = score_cells(engine, np.stack([curve]), params)
 
     assert out["params_ok"].shape == (1,)
     assert out["score"].shape == (1,)
@@ -1114,7 +1114,7 @@ def test_score_cells_shape_and_bounds(engine, sample):
 def test_score_is_zero_when_params_out_of_range(engine, sample):
     curve, _ = sample
     bad = np.array([[9.9, 3.0, 0.2, 5.0, 1.0, 3.0, 0.25]], dtype=np.float32)
-    out = score_cells(engine, np.stack([curve]), np.stack([bad]))
+    out = score_cells(engine, np.stack([curve]), bad)
     assert not out["params_ok"][0]
     assert out["score"][0] == pytest.approx(0.0)
 ```
