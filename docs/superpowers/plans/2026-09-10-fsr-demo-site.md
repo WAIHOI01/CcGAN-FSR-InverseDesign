@@ -1210,7 +1210,7 @@ git commit -m "feat(demo): case scoring (physical range gate + forward self-cons
   - `slice_filename(model_id, pb_bw, ab_bw) -> str`，形如 `cgan_pb0.4_ab0.7.bin`
   - `build_slice(engine, model_id, pb_bw, ab_bw, grid_n=GRID_N, chunk=256) -> (bytes, dict)`
     返回 `.bin` 字节与 `{"scores": {(k_pb,k_ab): float}, "recommended": [...]}`
-  - CLI：`python precompute.py [--out-dir data] [--models cgan,ccgan_hard] [--limit 8] [--dry-run]`
+  - CLI：`python precompute.py [--out-dir data] [--models cgan,ccgan_hard] [--limit 12] [--dry-run]`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1912,7 +1912,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-import { CURVE_BYTES, INVALID, PAYLOAD_OFFSET, getCell, parseHeader } from '../slice.js';
+import { CURVE_BYTES, GRID_N, INVALID, PAYLOAD_OFFSET, getCell, parseHeader } from '../slice.js';
 
 const url = (name) => new URL(`./fixtures/${name}`, import.meta.url);
 const buf = readFileSync(url('tiny.bin'));
@@ -1967,6 +1967,15 @@ test('reads a gap cell as invalid without throwing', () => {
     }
   }
   assert.ok(empty.length > 0, 'fixture should contain at least one empty cell');
+});
+
+test('returns null for coordinates off the grid', () => {
+  // These must not throw: app.js probes neighbours while snapping the sliders.
+  assert.equal(getCell(ab, -1, 0), null);
+  assert.equal(getCell(ab, 0, -1), null);
+  assert.equal(getCell(ab, GRID_N, 0), null);
+  assert.equal(getCell(ab, 0, GRID_N), null);
+  assert.equal(getCell(ab, 3.5, 2), null);
 });
 
 test('INVALID sentinel is 0xFFFFFFFF', () => {
@@ -2030,6 +2039,13 @@ export function parseHeader(buffer) {
 }
 
 export function getCell(buffer, kPb, kAb) {
+  // Out-of-range coordinates return null rather than reading past the index into
+  // the payload and throwing a RangeError from the Uint8Array view. The slider
+  // snapping in app.js probes neighbouring cells and must never surface an error
+  // (spec §6), so "not a cell" and "off the grid" have to look the same here.
+  if (!Number.isInteger(kPb) || !Number.isInteger(kAb)) return null;
+  if (kPb < 0 || kPb >= GRID_N || kAb < 0 || kAb >= GRID_N) return null;
+
   const dv = new DataView(buffer);
   const slot = HEADER_SIZE + (kPb * GRID_N + kAb) * 4;
   const offset = dv.getUint32(slot, true);
@@ -2063,7 +2079,7 @@ export function splitCurve(curveU8) {
 ```bash
 cd demo && python -m pytest tests/test_roundtrip.py -v && node --test tests/
 ```
-Expected: pytest 8 passed（确保 fixture 是最新的），随后 Node 5 passed。
+Expected: pytest 8 passed（确保 fixture 是最新的），随后 Node 6 passed。
 
 - [ ] **Step 5: Commit**
 
