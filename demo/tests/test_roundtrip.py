@@ -122,30 +122,36 @@ def test_writes_fixture_for_the_node_test(small_slice):
     json_path = os.path.join(FIXTURE_DIR, "tiny_expected.json")
     payload = {"grid_n": GRID_N, "small_grid": SMALL_GRID, "cells": expected}
 
-    # The fixture is TRACKED, and generate_curves is not bit-stable across devices
-    # or torch versions (cuDNN picks its ConvTranspose algorithm per device). Writing
-    # unconditionally would silently rewrite the committed golden bytes on any machine
-    # that differs from the canonical CUDA one, leaving a dirty tree and quietly
-    # changing what Task 8 verifies. Bootstrap when absent; refuse to clobber.
-    if os.path.exists(bin_path) and os.path.exists(json_path):
+    # Per-file, not pair-wise. An `exists(a) and exists(b)` gate writes BOTH files
+    # whenever either is missing, so deleting just one of them silently overwrites
+    # the surviving tracked file - the exact failure this guard exists to prevent.
+    # Compare whatever is present; bootstrap whatever is absent. Nothing that
+    # already exists is ever written.
+    stale = []
+    if os.path.exists(bin_path):
         with open(bin_path, "rb") as fh:
-            current_bin = fh.read()
+            if fh.read() != blob:
+                stale.append(bin_path)
+    if os.path.exists(json_path):
         with open(json_path, "r", encoding="utf-8") as fh:
-            current_json = json.load(fh)
-        if current_bin != blob or current_json != payload:
-            pytest.fail(
-                "tests/fixtures/tiny.bin no longer matches what this run produces.\n"
-                "That is expected when the device, torch version, or cuDNN algorithm\n"
-                "selection changes - generate_curves is not bit-stable across them.\n"
-                "The fixture is committed so Task 8's Node test runs on a fresh clone,\n"
-                "so regenerating it must be deliberate:\n"
-                "    rm demo/tests/fixtures/tiny.bin demo/tests/fixtures/tiny_expected.json\n"
-                "then re-run this test and commit the result."
-            )
-    else:
-        os.makedirs(FIXTURE_DIR, exist_ok=True)
+            if json.load(fh) != payload:
+                stale.append(json_path)
+    if stale:
+        pytest.fail(
+            "fixture(s) no longer match what this run produces:\n"
+            + "\n".join(f"    {p}" for p in stale)
+            + "\nThat is expected when the device, torch version, or cuDNN algorithm\n"
+            "selection changes - generate_curves is not bit-stable across them.\n"
+            "The fixture is committed so Task 8's Node test runs on a fresh clone,\n"
+            "so regenerating it must be deliberate: delete the file(s) named above\n"
+            "and re-run this test, then commit the result."
+        )
+
+    os.makedirs(FIXTURE_DIR, exist_ok=True)
+    if not os.path.exists(bin_path):
         with open(bin_path, "wb") as fh:
             fh.write(blob)
+    if not os.path.exists(json_path):
         with open(json_path, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, indent=2)
 
