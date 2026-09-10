@@ -28,7 +28,12 @@ header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
   grid-template-columns: 240px minmax(0, 1fr) 260px;
   gap: 14px;
   padding: 0 24px 16px;
-  height: calc(100vh - var(--fsr-h) - 84px);
+  /* 128px = header (~82px: 28px vertical padding + 30px h1 + 4px margin + 19.5px p)
+     + the #status bar below the grid (44px: 24px padding + 20px min-height). The
+     original 84px omitted #status, so the page was always 100vh + ~41px tall: a
+     permanent vertical scrollbar, and #status parked below the fold where its
+     messages could never be seen. */
+  height: calc(100vh - var(--fsr-h) - 128px);
   transition: height 420ms ease;
 }
 
