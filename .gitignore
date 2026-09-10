@@ -1,0 +1,17 @@
+# Brainstorming visual-companion scratch (session transcripts, mockups)
+.superpowers/
+
+# Demo site precomputed slices — ~43 MB, regenerate with demo/precompute.py
+demo/data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
