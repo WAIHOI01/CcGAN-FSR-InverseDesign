@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>FSR 生成式逆设计演示</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>FSR 生成式逆设计演示</h1>
+  <p>给定目标频段标签 → 生成模型输出的 S 参数 → 确认后由逆模型给出物理参数</p>
+</header>
+
+<main id="dashboard">
+
+  <section class="panel" id="controls">
+    <h2>目标频段</h2>
+
+    <div class="field">
+      <label for="pb-center">通带中心 <output id="pb-center-out">—</output></label>
+      <input type="range" id="pb-center" min="0" max="70" step="1" value="20">
+    </div>
+
+    <div class="field">
+      <label for="ab-center">吸收中心 <output id="ab-center-out">—</output></label>
+      <input type="range" id="ab-center" min="0" max="70" step="1" value="60">
+    </div>
+
+    <div class="field">
+      <label for="pb-bw">通带带宽</label>
+      <select id="pb-bw"></select>
+    </div>
+
+    <div class="field">
+      <label for="ab-bw">吸收带宽</label>
+      <select id="ab-bw"></select>
+    </div>
+
+    <div class="field">
+      <label for="model-select">生成模型</label>
+      <select id="model-select"></select>
+    </div>
+
+    <div class="field">
+      <label>推荐案例</label>
+      <div class="chips" id="recommended"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="plots">
+    <div class="plot-wrap">
+      <span class="plot-label">S11</span>
+      <canvas id="plot-s11"></canvas>
+    </div>
+    <div class="plot-wrap">
+      <span class="plot-label">S21</span>
+      <canvas id="plot-s21"></canvas>
+    </div>
+    <div class="plot-wrap">
+      <span class="plot-label">AR</span>
+      <canvas id="plot-ar"></canvas>
+    </div>
+  </section>
+
+  <section class="panel" id="results">
+    <h2>物理参数</h2>
+    <dl id="param-list"></dl>
+    <button id="confirm-btn" disabled>确认此曲线</button>
+  </section>
+
+</main>
+
+<section id="fsr-reveal">
+  <div id="fsr-figure">
+    <img id="fsr-image" src="../figs/3_FSR.png" alt="FSR 结构图">
+  </div>
+</section>
+
+<div id="status"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
