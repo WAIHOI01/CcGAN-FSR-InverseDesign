@@ -2290,9 +2290,20 @@ test('frequency conversion matches the Python side', () => {
   assert.equal(kToGhz(20), 6.0);
 });
 
-test('buildLabel matches the Python convention', () => {
-  // 0.8 GHz = 8 index steps -> half-width 4 ; 1.4 GHz -> half-width 7
-  assert.deepEqual(buildLabel(70, 0.8, 70, 1.4), [66, 74, 63, 77]);
+test('buildLabel takes grid coordinates, not centre indices', () => {
+  // NOTE the signature differs from labels.py. Python's build_label takes a band
+  // CENTRE INDEX (the caller applies grid_k_to_center_idx first); buildLabel takes
+  // the grid coordinate k and converts internally. Mixing the conventions doubles
+  // every band's frequency silently -- the same trap that bit the Python side.
+  //
+  // k = 70 -> centre index 140. 0.8 GHz = 8 index steps (half-width 4);
+  // 1.4 GHz = 14 index steps (half-width 7).
+  assert.deepEqual(buildLabel(70, 0.8, 70, 1.4), [136, 144, 133, 147]);
+
+  // Pin the relation the two conventions have to satisfy.
+  assert.equal(buildLabel(70, 0.8, 70, 1.4)[0], kToCenterIdx(70) - 4);
+  assert.equal(buildLabel(0, 0.4, 0, 0.7)[0], -2);   // half of 0.4 GHz = 2 steps
+  assert.equal(buildLabel(0, 0.4, 0, 0.7)[3], 3.5);  // half of 0.7 GHz = 3.5 steps
 });
 
 test('bandwidth levels produce exact widths', () => {
@@ -2355,6 +2366,9 @@ export function kToGhz(k) {
   return FREQ_START_GHZ + FREQ_STEP_GHZ * kToCenterIdx(k);
 }
 
+// Args are GRID coordinates (k in [0, GRID_N)), not band centre indices. This is
+// the one place the JS and Python signatures intentionally differ: labels.py's
+// build_label expects the caller to have applied grid_k_to_center_idx already.
 export function buildLabel(kPb, pbBw, kAb, abBw) {
   const pbCenter = kToCenterIdx(kPb);
   const abCenter = kToCenterIdx(kAb);
@@ -2382,7 +2396,7 @@ export function sliceFileName(modelId, pbBw, abBw) {
 ```bash
 cd demo && node --test tests/
 ```
-Expected: 11 passed（5 from slice.test.js + 6 from tables.test.js）。
+Expected: 12 passed（6 from slice.test.js + 6 from tables.test.js）。
 
 - [ ] **Step 5: Write app.js**
 
