@@ -1799,6 +1799,12 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #fsr-figure {
   position: relative;
   height: calc(var(--fsr-h) - 16px);
+  /* The percentage coordinates in FSR_TAGS are relative to THIS box, so the box
+     has to be the image, not the full-width panel. Without the ratio the figure
+     spans the whole strip while object-fit: contain paints the image centred and
+     only ~26% as wide, and every tag outside x=37-63% lands on empty background. */
+  aspect-ratio: 6025 / 4506;   /* figs/3_FSR.png */
+  margin: 0 auto;
   background: #fdf8ef;
   border: 1px solid #c8a97e;
   border-radius: 8px;
@@ -1970,6 +1976,7 @@ Task 6 生成的 `tests/fixtures/tiny.bin` 由 Python 写出；本任务用 Node
   - `parseHeader(arrayBuffer) -> {version, gridN, modelId, pbBw, abBw, payloadOffset, count}`
   - `getCell(arrayBuffer, kPb, kAb) -> {curve: Uint8Array, params: Float32Array} | null`
     （超出 `[0, GRID_N)` 的坐标一律返回 `null`，不抛异常 —— Task 10 吸附时会越界探测）
+  - `hasCell(arrayBuffer, kPb, kAb) -> boolean`，只读索引字判断该格是否有字节（Task 10 的吸附扫描用）
   - `splitCurve(curveU8) -> [Float32Array[141] × 3]`，按 S11 ‖ S21 ‖ AR 顺序拆成 `[0,1]` 浮点曲线（Task 10 用）
 
 - [ ] **Step 1: Write the failing test**
@@ -1982,7 +1989,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-import { CURVE_BYTES, GRID_N, INVALID, PAYLOAD_OFFSET, getCell, parseHeader } from '../slice.js';
+import { CURVE_BYTES, GRID_N, INVALID, PAYLOAD_OFFSET, getCell, hasCell, parseHeader } from '../slice.js';
 
 const url = (name) => new URL(`./fixtures/${name}`, import.meta.url);
 const buf = readFileSync(url('tiny.bin'));
@@ -2050,6 +2057,16 @@ test('returns null for coordinates off the grid', () => {
 
 test('INVALID sentinel is 0xFFFFFFFF', () => {
   assert.equal(INVALID, 0xffffffff);
+});
+
+test('hasCell agrees with getCell across the fixture', () => {
+  for (const [key, want] of Object.entries(expected.cells)) {
+    const [kPb, kAb] = key.split(',').map(Number);
+    assert.equal(hasCell(ab, kPb, kAb), want !== null, `hasCell disagrees at ${key}`);
+  }
+  assert.equal(hasCell(ab, -1, 0), false);
+  assert.equal(hasCell(ab, 0, GRID_N), false);
+  assert.equal(hasCell(ab, 3.5, 2), false);
 });
 ```
 
@@ -2133,6 +2150,18 @@ export function getCell(buffer, kPb, kAb) {
   return { curve, params };
 }
 
+// Does this slot hold bytes? Same guards as getCell, but it reads only the index
+// word - app.js's slider snapping tests thousands of slots per drag event and needs
+// the bit, not a DataView plus two typed-array views built for every candidate.
+export function hasCell(buffer, kPb, kAb) {
+  if (!Number.isInteger(kPb) || !Number.isInteger(kAb)) return false;
+  if (kPb < 0 || kPb >= GRID_N || kAb < 0 || kAb >= GRID_N) return false;
+
+  const dv = new DataView(buffer);
+  const slot = HEADER_SIZE + (kPb * GRID_N + kAb) * 4;
+  return dv.getUint32(slot, true) !== INVALID;
+}
+
 // uint8 [0,255] -> three float curves in [0,1], ordered S11 | S21 | AR.
 export function splitCurve(curveU8) {
   const n = 141;
@@ -2149,7 +2178,7 @@ export function splitCurve(curveU8) {
 ```bash
 cd demo && python -m pytest tests/test_roundtrip.py -v && node --test
 ```
-Expected: pytest 8 passed（确保 fixture 是最新的），随后 Node 6 passed。
+Expected: pytest 8 passed（确保 fixture 是最新的），随后 Node 7 passed。
 
 - [ ] **Step 5: Commit**
 
@@ -2436,14 +2465,22 @@ export function kToGhz(k) {
   return FREQ_START_GHZ + FREQ_STEP_GHZ * kToCenterIdx(k);
 }
 
+// Half a bandwidth, in frequency-index steps. Math.fround is JS's float32 cast and
+// is the exact analogue of the dtype=np.float32 that labels.py's build_label ends
+// with: without it the JS double keeps `1.4 / 0.1 / 2 = 6.999999999999999` where
+// Python narrows to 7.0, and the two sides disagree in the last bits. That is what
+// broke this task's own `assert.equal(..., 3.5)`. Narrowing here makes the JS/Python
+// agreement a property of the code rather than a coincidence of the three levels.
+const halfSteps = (bwGhz) => Math.fround(bwGhz / FREQ_STEP_GHZ / 2);
+
 // Args are GRID coordinates (k in [0, GRID_N)), not band centre indices. This is
 // the one place the JS and Python signatures intentionally differ: labels.py's
 // build_label expects the caller to have applied grid_k_to_center_idx already.
 export function buildLabel(kPb, pbBw, kAb, abBw) {
   const pbCenter = kToCenterIdx(kPb);
   const abCenter = kToCenterIdx(kAb);
-  const pbHalf = pbBw / FREQ_STEP_GHZ / 2;
-  const abHalf = abBw / FREQ_STEP_GHZ / 2;
+  const pbHalf = halfSteps(pbBw);
+  const abHalf = halfSteps(abBw);
   return [pbCenter - pbHalf, pbCenter + pbHalf, abCenter - abHalf, abCenter + abHalf];
 }
 
@@ -2466,7 +2503,7 @@ export function sliceFileName(modelId, pbBw, abBw) {
 ```bash
 cd demo && node --test
 ```
-Expected: 12 passed（6 from slice.test.js + 6 from tables.test.js）。
+Expected: 13 passed（7 from slice.test.js + 6 from tables.test.js）。
 
 - [ ] **Step 5: Write app.js**
 
@@ -2477,7 +2514,7 @@ Replace `demo/app.js` entirely:
 // figure once the user confirms a curve.
 
 import { clearCurve, drawCurve } from './plot.js';
-import { getCell, parseHeader, splitCurve } from './slice.js';
+import { getCell, hasCell, parseHeader, splitCurve } from './slice.js';
 import {
   AB_BW_LEVELS,
   GRID_N,
@@ -2547,25 +2584,29 @@ async function loadSlice(modelId, pbBw, abBw) {
 // A cell can be empty for two reasons: the band pair is illegal, or the slice was
 // built with --limit and this column was never populated. Prefer a cell that has
 // bytes; only fall back to a merely-legal one when nothing populated is reachable.
+//
+// Both axes must be searched JOINTLY. A coordinate descent that fixes one axis at a
+// time gets trapped whenever the current row and the current column are both
+// entirely invalid - dragging both sliders to opposite extremes does exactly that -
+// and it then leaves an invalid cell selected, showing a red error where spec §5
+// requires a silent snap. Do not "optimise" this back into two passes.
 function snapToData(buffer) {
-  const cost = (kPb, kAb) => {
-    const label = buildLabel(kPb, state.pbBw, kAb, state.abBw);
-    if (!isValidLabel(label)) return Infinity;
-    return (getCell(buffer, kPb, kAb) ? 0 : 1000);
-  };
-
   let bestPb = state.kPb;
-  let best = Infinity;
-  for (let k = 0; k < GRID_N; k++) {
-    const c = cost(k, state.kAb) + Math.abs(k - state.kPb);
-    if (c < best) { best = c; bestPb = k; }
-  }
-
   let bestAb = state.kAb;
-  best = Infinity;
-  for (let k = 0; k < GRID_N; k++) {
-    const c = cost(bestPb, k) + Math.abs(k - state.kAb);
-    if (c < best) { best = c; bestAb = k; }
+  let best = Infinity;
+
+  for (let kPb = 0; kPb < GRID_N; kPb++) {
+    const dPb = Math.abs(kPb - state.kPb);
+    for (let kAb = 0; kAb < GRID_N; kAb++) {
+      const dAb = Math.abs(kAb - state.kAb);
+      // cost is never below the Manhattan distance, so anything already at or past
+      // the incumbent can be skipped without losing a strictly better cell.
+      if (dPb + dAb >= best) continue;
+      const label = buildLabel(kPb, state.pbBw, kAb, state.abBw);
+      if (!isValidLabel(label)) continue;
+      const cost = dPb + dAb + (hasCell(buffer, kPb, kAb) ? 0 : 1000);
+      if (cost < best) { best = cost; bestPb = kPb; bestAb = kAb; }
+    }
   }
 
   const moved = bestPb !== state.kPb || bestAb !== state.kAb;
@@ -2622,7 +2663,10 @@ function renderFsrTags() {
   const figure = el('fsr-figure');
   figure.querySelectorAll('.fsr-tag').forEach((n) => n.remove());
 
-  const index = PARAM_KEYS.indexOf;
+  // Bound, not `const index = PARAM_KEYS.indexOf`: a detached method loses its
+  // receiver and throws `TypeError: Array.prototype.indexOf called on null or
+  // undefined` the moment the reveal runs.
+  const index = (key) => PARAM_KEYS.indexOf(key);
   FSR_TAGS.forEach((tag, i) => {
     const node = document.createElement('div');
     node.className = 'fsr-tag';
@@ -3085,6 +3129,10 @@ git commit -m "docs(demo): usage README and recording storyboard"
 | 10 | §7 验证命令写 `node --test tests/` | 全计划统一改为**裸 `node --test`**（7 处：`package.json` 的 `test` 脚本、Task 8/9/10/11 的验证命令与 README） | 本机 Node **v24.14.1** 实测 `node --test tests/` 报 `Cannot find module ...\tests` —— 它把目录参数当入口脚本解析，测试一个都跑不到；裸 `node --test` 自动发现并对 Task 8 的计划代码跑出 **6/6 通过**。若不改，Task 8 和 Task 11 会各撞一次同样的报错，且看起来像代码问题而不是命令问题 |
 | 11 | §5 未规定仪表盘高度常量 | `#dashboard` 的 `height` 由 `calc(100vh - var(--fsr-h) - 84px)` 改为 **`- 128px`** | 原来的 84px 只算了 header（~81.5px），漏掉文档流里它下方的 `#status`（44px）。于是整页恒为 `100vh + ~41.5px`：1920×1080 录屏时**右边缘一直挂着纵向滚动条**，且 `#status` 落在 y≈1077–1121px、**整条在折线下**——而 `#status` 正是 Task 10 写进度与报错的地方，等于它在录屏里永远不会被看见。128px 而非精确的 125.5px，是留 ~2.5px 余量防止亚像素取整把滚动条又带回来；`box-sizing: border-box` 是全局的，所以 grid 自身那 16px 底部内边距已经算在高度里、不能重复计。同时删掉 Task 10 `setReveal()` 里的 `dashboard.style.height = calc(...)`：它把同一个常量抄到了第二处，而留一处才对 —— `--fsr-h` 一变 CSS 的 `height` 就跟着变，且 `height` 可过渡、自定义属性在 computed-value 阶段替换，所以仪表盘照样跟着面板一起动 420ms，不需要 JS 补一个内联高度。内联那行被删后 `const dashboard` 也无用了，一并去掉 |
 | 12 | Task 9 的 `plot.js` 把顶部刻度画在 `PAD.top` | 网格线改按**数据值**绘制（`for (const v of [0, 0.25, 0.5, 0.75, 1.0])`，用 `y(v)` 定位），两条刻度标签也改用 `y(1.0)` / `y(0.0)` 定位，并加注释说明原因（Task 9 复审后修正） | `Y_MAX = 1.05` 是为留余量（曲线值恰好为 1.0 时不贴在顶框上），但原代码把顶部网格线与 `"1.0"` 标签都放在 `PAD.top` —— 而 `PAD.top` 对应的是 **1.05**，真正的 1.0 在它下方 `plotH` 的 4.76%（400×200 画布上 y=21.9 对 y=14，差 ~7.9px）。等于顶部刻度高报了 y 值域的 5%，读图的人会按错误的比例尺读曲线。原网格线画在 `g/4` 的等分像素上，落点是 1.05/0.7875/0.525/0.2625/0.0，只有一个整数；改成按数据值画之后，网格线与标签一一对应。**注意别把 `Y_MAX` 改成 1.0 来"修"这个** —— 那样曲线最大值会贴着顶框，1.6px 的线宽会被画布上边缘切掉一半 |
+| 13 | Task 7 的 `#fsr-figure` 只是一个通栏 block，`FSR_TAGS` 按它取百分比 | `#fsr-figure` 增加 `aspect-ratio: 6025 / 4506`（对齐 `figs/3_FSR.png`）与 `margin: 0 auto`（Task 10 派发前的裁定） | `FSR_TAGS` 的百分比注释里写的是"figure box"，但 `object-fit: contain` 下 figure box ≠ 图像。实测：`#fsr-figure` 通栏约 1872px，而 6025×4506 的图受高度限制只画出 **487px 宽**（居中），左右各留 ~693px 空白；于是 `x: 24%` 与 `x: 76%` 的标注落在 449px / 1423px，**完全在图像之外**——7 个标注里有 4 个会飘在空白背景上，而那正是演示的核心揭晓镜头。高度已由 `calc(var(--fsr-h) - 16px)` 钉死，加上宽高比后宽度自动推出、`margin: 0 auto` 居中，`contain` 退化成恒等，标注百分比这才真的是图像百分比。已知余量：1px 边框算在高度内（`box-sizing: border-box` 是全局的），内容盒与比例最多差 ~0.4%，在密集图上边缘处约 2px，不值得再套一层结构 |
+| 14 | Task 10 的 `app.js` 用 `const index = PARAM_KEYS.indexOf;` | 改为绑定箭头函数 `const index = (key) => PARAM_KEYS.indexOf(key);`（Task 10 复审后修正） | 方法脱离接收者后 `this` 丢失，揭晓一动就抛 `TypeError: Array.prototype.indexOf called on null or undefined`。ES 模块是严格模式，必然抛错，不是"可能有问题"。同一文件里 `slices.find(...)` / `model_order.find(...)` 都是正常方法调用，无同类隐患 |
+| 15 | Task 10 的 `tables.js` 用 `pbBw / FREQ_STEP_GHZ / 2` | 改为 `Math.fround(bwGhz / FREQ_STEP_GHZ / 2)`（Task 10 复审后修正） | 本任务自己的 `assert.equal(..., 3.5)` 就挂了：`0.7/0.1/2 = 3.4999999999999996`，`1.4/0.1/2 = 6.999999999999999`，`2.3/0.1/2 = 11.499999999999998`。**Python 侧同样有这个误差，但被 `labels.py` 结尾的 `dtype=np.float32` 抹掉了**（float32 只有 ~7 位有效数字，6.999999999999999 收窄回 7.0），JS 的 double 没有这一步，于是两边只在最后几位上不一致。`Math.fround` 就是 JS 的 float32 强转，与 Python 的 `dtype=np.float32` 严格对应，改完之后 JS 与 Python 的一致性是代码保证的，而不是这三个带宽档恰好对上的巧合。比"乘 5"好：保留了 `FREQ_STEP_GHZ` 的符号意义，且换成任何带宽值都与 Python 一致 |
+| 16 | Task 10 的 `snapToData` 用"先定一通带轴、再定吸收轴"的两遍坐标下降 | 改为**双轴联合扫描**，取曼哈顿距离最近的"合法且有字节"的格点；并为 `slice.js` 增加 `hasCell()` 供扫描做廉价的占位判断（Task 10 复审后修正） | 坐标下降在当前行**与**当前列同时整列非法时会卡死：第一遍固定 `kAb` 扫 `kPb`，所有 cost 都是 `Infinity`，`bestPb` 原地不动，第二遍镜像同理，最后把非法格留在选中态，`selectCell` 弹出红色「该频段组合无可用数据」——而 spec §5 明写"无效格吸附，不弹错误"。这**不是冒烟数据才有的现象**：默认带宽下吸收列 `kAb >= 66` 整列非法（`abStop = 2k + 7 > 140`），把吸收滑块拖到最右端（k=70）必然复现，通带滑块拖到最左端（k=0）同理；而且那句报错本身也不成立——合法格是存在的，只是两遍下降看不见。联合扫描里"cost 不会小于曼哈顿距离"使剪枝成立，性能无虞。**别再改回两遍下降** |
 
 ---
 
