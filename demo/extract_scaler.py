@@ -5,13 +5,12 @@ sklearn 1.5.1 and this environment runs 1.7.2, which triggers
 InconsistentVersionWarning. ``MinMaxScaler(feature_range=(0, 1))`` de-normalises
 with a plain affine map, so two 7-vectors are all we need:
 
-    physical = scaled * scale + min_          # == scaler.inverse_transform
+    physical = (scaled - 0) * scale + data_min        # == scaler.inverse_transform
 
-``scale``/``min_`` below are the coefficients of *that* map, i.e. they are NOT
-raw copies of sklearn's ``scaler.scale_``/``scaler.min_`` -- the forward
-``transform`` is ``x * scaler.scale_ + scaler.min_`` and is the other direction.
-For ``feature_range=(0, 1)`` the de-normalisation coefficients are exactly
-``1 / scaler.scale_`` and ``scaler.data_min_``.
+``scale`` is the de-normalisation *multiplier* (``data_max_ - data_min_``) and
+``data_min`` is the offset. Neither is a copy of sklearn's ``scale_``/``min_``:
+the forward ``transform`` is ``x * scaler.scale_ + scaler.min_``, the other
+direction, and ``scaler.min_`` is negative so it is never an offset here.
 """
 
 import json
@@ -34,9 +33,10 @@ def main():
     scaler = joblib.load(PKL_PATH)
     data_min = [float(v) for v in scaler.data_min_]
     data_max = [float(v) for v in scaler.data_max_]
-    # De-normalisation coefficients: scaled -> physical.
-    scale = [float(1.0 / v) for v in scaler.scale_]
-    offset = [float(v) for v in scaler.data_min_]
+    # De-normalisation map, scaled -> physical, i.e. physical = scaled * scale + data_min.
+    # `scale` is the range and `data_min` the offset; neither key borrows the name of a
+    # *different* sklearn attribute the way `min_` did.
+    scale = [hi - lo for lo, hi in zip(data_min, data_max)]
 
     payload = {
         "suffix": "v3",
@@ -45,7 +45,6 @@ def main():
         "data_min": data_min,
         "data_max": data_max,
         "scale": scale,
-        "min_": offset,
     }
     with open(OUT_PATH, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=2)

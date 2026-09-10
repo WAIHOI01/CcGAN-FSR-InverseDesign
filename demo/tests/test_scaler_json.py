@@ -22,7 +22,7 @@ def payload():
 
 
 def test_json_shape(payload):
-    for key in ("params", "data_min", "data_max", "scale", "min_"):
+    for key in ("params", "data_min", "data_max", "scale"):
         assert len(payload[key]) == 7, key
     assert payload["params"] == PARAM_KEYS
 
@@ -36,7 +36,7 @@ def test_matches_live_sklearn_scaler(payload):
     expected = scaler.inverse_transform(probe)
 
     scale = np.asarray(payload["scale"], dtype=np.float64)
-    offset = np.asarray(payload["min_"], dtype=np.float64)
+    offset = np.asarray(payload["data_min"], dtype=np.float64)
     actual = probe * scale + offset
 
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
