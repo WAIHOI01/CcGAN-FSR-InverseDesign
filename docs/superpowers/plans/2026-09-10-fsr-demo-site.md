@@ -1239,7 +1239,11 @@ def engine():
 
 @pytest.fixture(scope="module")
 def small_slice(engine):
-    blob, meta = build_slice(engine, "cgan", 0.8, 1.4, grid_n=SMALL_GRID)
+    # Bandwidths are the NARROWEST pair on purpose. A small grid only spans band
+    # centres 2.0 .. 2.0+0.2*(grid_n-1) GHz, and two bands are disjoint only when
+    # their centres are >= (pb_bw + ab_bw) / 0.2 grid steps apart. At 8x8 the
+    # 0.8/1.4 pair admits ZERO valid cells (verified); 0.4/0.7 admits 16 of 64.
+    blob, meta = build_slice(engine, "cgan", 0.4, 0.7, grid_n=SMALL_GRID)
     return blob, meta
 
 
@@ -1250,8 +1254,8 @@ def test_slice_filename_format():
 def test_slice_header(small_slice):
     blob, _ = small_slice
     head = unpack_header(blob)
-    assert head["pb_bw_ghz"] == pytest.approx(0.8)
-    assert head["ab_bw_ghz"] == pytest.approx(1.4)
+    assert head["pb_bw_ghz"] == pytest.approx(0.4)
+    assert head["ab_bw_ghz"] == pytest.approx(0.7)
 
 
 def test_only_valid_cells_are_stored(small_slice):
@@ -1287,7 +1291,7 @@ def test_stored_curve_matches_generator_within_quantisation(engine, small_slice)
 
     labels = np.stack(
         [
-            build_label(grid_k_to_center_idx(k_pb), 0.8, grid_k_to_center_idx(k_ab), 1.4)
+            build_label(grid_k_to_center_idx(k_pb), 0.4, grid_k_to_center_idx(k_ab), 0.7)
             for k_pb, k_ab in keys
         ]
     )
@@ -1366,7 +1370,7 @@ Create `demo/precompute.py`:
 Run this on the GPU box, then serve demo/ with `python -m http.server`.
 
     python precompute.py                 # full run, all four models
-    python precompute.py --limit 8       # tiny smoke run
+    python precompute.py --limit 12      # tiny smoke run
     python precompute.py --models cgan   # one model
 """
 
@@ -1564,9 +1568,12 @@ Expected: 8 passed，且 `demo/tests/fixtures/tiny.bin` 与 `tiny_expected.json`
 - [ ] **Step 5: Smoke-run the CLI**
 
 ```bash
-cd demo && python precompute.py --limit 4 --models cgan --out-dir /tmp/fsr_smoke
+cd demo && python precompute.py --limit 12 --models cgan --out-dir /tmp/fsr_smoke
 ```
 Expected: 打印 9 行切片（`cgan_pb0.4_ab0.7.bin` … `cgan_pb1.4_ab2.3.bin`），末尾给出总大小与 manifest 路径；`/tmp/fsr_smoke/manifest.json` 存在。
+
+**为什么是 12 不是 4**：冒烟跑的意义是让每一档带宽都真的落到数据。8×8 网格上带心只能铺到 2.0–3.4 GHz，`pb+ab` 一宽就没有任何一对带心能分开 —— 实测 `--limit 4` 的 9 片**全是 0 有效格**，是一次空心冒烟。`--limit 12` 实测 8/9 片非空（合计 174 格），且剩下那 1 片为空恰好验证了 `build_slice` 的空切片分支。
+
 
 - [ ] **Step 6: Commit**
 
@@ -2756,7 +2763,7 @@ boot();
 先备一小份真实数据（全量太慢，用 8 列冒烟）。**预计算在 `demo/` 下跑，服务在仓库根目录起**：
 
 ```bash
-cd demo && python precompute.py --limit 8 --out-dir data
+cd demo && python precompute.py --limit 12 --out-dir data
 cd .. && python -m http.server 8000
 ```
 
@@ -2767,7 +2774,7 @@ cd .. && python -m http.server 8000
 3. 拖动「吸收中心」滑块 → AR 上的高亮块移动
 4. 切换「通带带宽」三档 → 高亮块**变宽变窄**，曲线形态变化
 5. 切换模型四档 → 曲线重绘，无卡顿
-6. `--limit 8` 时把通带滑块拖到右端 → 滑块**自己弹回**有数据的格点，状态栏出现「已就近吸附到有数据的格点」
+6. `--limit 12` 时把通带滑块拖到右端 → 滑块**自己弹回**有数据的格点，状态栏出现「已就近吸附到有数据的格点」
 7. 把通带中心拖到与吸收带重叠的位置 → 滑块**跳过**该区间，不出现红色报错
 8. 点「推荐案例」按钮 → 滑块跳到该格点
 9. 点「确认此曲线」→ **结构图从底部滑出**，右栏 7 个参数从 `—` 变成数值，结构图上 7 个标注逐个淡入
@@ -2939,6 +2946,7 @@ git commit -m "docs(demo): usage README and recording storyboard"
 | 4 | §7 切片往返"逐字节相等" | 断言误差 ≤ 1/255（Task 6） | 曲线以 uint8 存盘，精度损失是设计的一部分，逐字节相等既做不到也不该要求。真正的保证是 `.bin` 内部自洽：参数与评分都是从量化后的曲线反推的 |
 | 5 | §5 样式细节未定 | 深色主题、`--fsr-h` 控制揭晓动画 | spec 只定了版式与动画意图，配色由本计划补全；改配色只需动 `style.css` 的 `:root` |
 | 6 | §4.4 header 只列到 `pb_bw`/`ab_bw`（4+2+2+1+1+4+4 = 18B） | header 补两个字段：`payload_offset u32 @18`、`count u32 @22`，再补 6 字节保留位凑满 **32B**（Task 3/8） | §4.4 是格式草图，没写"其后 N 字节留空"，照抄会得到一个 18B header、`payload_start` 落在 20182 而非 20196 —— 索引与 payload 整体前移 14 字节。显式写入 `payload_offset` 让格式自描述，JS 读端不必硬编码 20196，且能据此校验。Python 与 JS 两侧已核对一致（`getUint32(18)` / `getUint32(22)`） |
+| 7 | §7 未规定冒烟网格大小 | Task 6 的小切片夹具改用 **`pb_bw=0.4, ab_bw=0.7`**（而非 `0.8/1.4`）；冒烟跑 `--limit 4` 改为 **`--limit 12`** | 小网格上带心只铺到 `2.0 + 0.2*(grid_n-1)` GHz，两条带要分离需带心相隔 `≥ (pb_bw+ab_bw)/0.2` 个格。实测 8×8 下 `0.8/1.4` 需要 11 格间距，**0 有效格**，8 个测试里 3 个直接失败；`0.4/0.7` 只要 6 格，得 16/64。同理 `--limit 4` 的 9 片全是 0 有效格，是空心冒烟；`--limit 12` 实测 8/9 片非空（174 格），剩 1 片空正好覆盖 `build_slice` 的空切片分支。**全量 71×71 不受影响**（`0.8/1.4` 有 3540 有效格）。Task 8 的 JS 读端不锁带宽，夹具换带宽对它透明 |
 
 ---
 
