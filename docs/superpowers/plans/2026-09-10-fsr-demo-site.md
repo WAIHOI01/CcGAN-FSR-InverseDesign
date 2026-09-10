@@ -1327,14 +1327,22 @@ def test_writes_fixture_for_the_node_test(small_slice):
                 "params": [float(v) for v in params],
             }
 
-    with open(os.path.join(FIXTURE_DIR, "tiny.bin"), "wb") as fh:
+    bin_path = os.path.join(FIXTURE_DIR, "tiny.bin")
+    json_path = os.path.join(FIXTURE_DIR, "tiny_expected.json")
+    with open(bin_path, "wb") as fh:
         fh.write(blob)
-    with open(os.path.join(FIXTURE_DIR, "tiny_expected.json"), "w", encoding="utf-8") as fh:
+    with open(json_path, "w", encoding="utf-8") as fh:
         json.dump(
             {"grid_n": GRID_N, "small_grid": SMALL_GRID, "cells": expected},
             fh,
             indent=2,
         )
+
+    # A step that only writes files can never fail, which makes it useless as a
+    # test. Assert the fixture is one the Node cross-language test can actually use.
+    assert os.path.getsize(bin_path) == len(blob), "tiny.bin truncated on write"
+    assert os.path.getsize(json_path) > 0, "tiny_expected.json is empty"
+    assert any(v is not None for v in expected.values()), "fixture carries no valid cells"
 
 
 def _sha(data):
