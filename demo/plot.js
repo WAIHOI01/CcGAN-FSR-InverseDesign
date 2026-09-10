@@ -56,8 +56,8 @@ export function drawCurve(canvas, curve, band) {
   ctx.strokeStyle = cssVar('--line', '#2a323c');
   ctx.lineWidth = 1;
   ctx.beginPath();
-  for (let g = 0; g <= 4; g++) {
-    const yy = PAD.top + (g / 4) * plotH;
+  for (const v of [0, 0.25, 0.5, 0.75, 1.0]) {
+    const yy = y(v);
     ctx.moveTo(PAD.left, yy);
     ctx.lineTo(PAD.left + plotW, yy);
   }
@@ -68,8 +68,9 @@ export function drawCurve(canvas, curve, band) {
   ctx.font = '10px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  ctx.fillText('1.0', PAD.left - 5, PAD.top);
-  ctx.fillText('0.0', PAD.left - 5, PAD.top + plotH);
+  // Labels placed via y() rather than PAD.top: Y_MAX is 1.05, so PAD.top sits at 1.05, not 1.0.
+  ctx.fillText('1.0', PAD.left - 5, y(1.0));
+  ctx.fillText('0.0', PAD.left - 5, y(0.0));
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
