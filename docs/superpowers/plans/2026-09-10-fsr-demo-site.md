@@ -677,7 +677,7 @@ git commit -m "feat(demo): binary slice format (pack, unpack, O(1) cell lookup)"
   - `load_engine(model_ids=None, device=None) -> Engine`
   - `generate_curves(engine, model_id, labels, fixed_noise=None, seed=None) -> np.float32[N,3,141]`
   - `generate_curve(engine, model_id, label, fixed_noise=None, seed=None) -> np.float32[3,141]`（单条便捷包装）
-  - `predict_params(engine, curves) -> np.float32[N,7]`，`curves` 为 `(N,423)` 或 `(N,3,141)`
+  - `predict_params(engine, curves) -> np.float32[N,7]`（**返回秩恒为 2**，单条曲线也返回 `(1,7)`），`curves` 为 `(N,423)`、`(N,3,141)`，或单条的 `(423,)` / `(3,141)`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -984,12 +984,19 @@ def generate_curve(engine, model_id, label, fixed_noise=None, seed=None):
 
 @torch.no_grad()
 def predict_params(engine, curves):
-    """curves: (N, 423) or (N, 3, 141) float in [0,1] -> float32 (N, 7) physical."""
+    """curves: (N,423) | (N,3,141) | (423,) | (3,141), float in [0,1] -> float32 (N,7).
+
+    The batch axis may be dropped for a single curve, in either representation.
+    Return rank is ALWAYS 2 — (1,7) for a single curve, never (7,). A rank that
+    varies with N makes params[0] silently return a scalar instead of a 7-vector.
+    """
     arr = np.asarray(curves, dtype=np.float32)
     if arr.ndim == 1:
-        arr = arr[None, :]
-    if arr.ndim == 3:
-        arr = arr.reshape(arr.shape[0], -1)
+        arr = arr[None, :]                                   # single flat curve
+    elif arr.ndim == 3:
+        arr = arr.reshape(arr.shape[0], -1)                  # (N, 3, 141)
+    elif arr.ndim == 2 and arr.shape == (3, ph.FREQ_LEN):
+        arr = arr.reshape(1, -1)                             # single channeled curve
     if arr.shape[1] != CURVE_DIM:
         raise ValueError(f"expected {CURVE_DIM} curve values, got {arr.shape[1]}")
 
