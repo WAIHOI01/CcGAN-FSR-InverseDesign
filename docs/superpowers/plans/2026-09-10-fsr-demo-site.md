@@ -1901,6 +1901,8 @@ Task 6 生成的 `tests/fixtures/tiny.bin` 由 Python 写出；本任务用 Node
   - 常量 `GRID_N=71`、`HEADER_SIZE=32`、`PAYLOAD_OFFSET=20196`、`INVALID=0xFFFFFFFF`、`CURVE_BYTES=423`
   - `parseHeader(arrayBuffer) -> {version, gridN, modelId, pbBw, abBw, payloadOffset, count}`
   - `getCell(arrayBuffer, kPb, kAb) -> {curve: Uint8Array, params: Float32Array} | null`
+    （超出 `[0, GRID_N)` 的坐标一律返回 `null`，不抛异常 —— Task 10 吸附时会越界探测）
+  - `splitCurve(curveU8) -> [Float32Array[141] × 3]`，按 S11 ‖ S21 ‖ AR 顺序拆成 `[0,1]` 浮点曲线（Task 10 用）
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2635,7 +2637,16 @@ function renderRecommended() {
   for (const entry of slice.recommended) {
     const btn = document.createElement('button');
     btn.textContent = `${entry.pb_center_ghz}/${entry.ab_center_ghz}`;
-    btn.title = `自洽性 ${entry.score}`;
+    // Deliberately NOT the raw self-consistency score. The metric is
+    // 1 - RMSE over two curves that both live in [0,1], so its useful range is
+    // about [0.5, 0.8] and it reads as "worse than it is" to anyone watching the
+    // recording (spec §4.5's illustrative 0.93 is unreachable here). The span is
+    // what the button actually jumps to, so that is what the tooltip should say.
+    const span = (center, bw) =>
+      `${(center - bw / 2).toFixed(1)}–${(center + bw / 2).toFixed(1)} GHz`;
+    btn.title =
+      `通带 ${span(entry.pb_center_ghz, state.pbBw)}` +
+      ` · 吸收 ${span(entry.ab_center_ghz, state.abBw)}`;
     btn.addEventListener('click', () => {
       state.kPb = entry.k_pb;
       state.kAb = entry.k_ab;
