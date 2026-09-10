@@ -42,7 +42,7 @@ def test_slice_header(small_slice):
 def test_only_valid_cells_are_stored(small_slice):
     blob, _ = small_slice
     head = unpack_header(blob)
-    assert 0 < head["count"] < GRID_N * GRID_N  # sparse: some cells are invalid
+    assert 0 < head["count"] < SMALL_GRID * SMALL_GRID  # sparse: some cells are invalid
 
 
 def test_cells_outside_the_small_grid_are_invalid(small_slice):
@@ -96,11 +96,13 @@ def test_recommended_entries_reference_stored_cells(small_slice):
         assert get_cell(blob, k_pb, k_ab) is not None
         assert 0.0 <= entry["score"] <= 1.0
 
+    scores = [e["score"] for e in meta["recommended"]]
+    assert scores == sorted(scores, reverse=True), scores
+
 
 def test_writes_fixture_for_the_node_test(small_slice):
     """Emit a tiny .bin plus expected values for the cross-language test."""
     blob, _ = small_slice
-    os.makedirs(FIXTURE_DIR, exist_ok=True)
 
     expected = {}
     for k_pb in range(SMALL_GRID):
@@ -118,14 +120,34 @@ def test_writes_fixture_for_the_node_test(small_slice):
 
     bin_path = os.path.join(FIXTURE_DIR, "tiny.bin")
     json_path = os.path.join(FIXTURE_DIR, "tiny_expected.json")
-    with open(bin_path, "wb") as fh:
-        fh.write(blob)
-    with open(json_path, "w", encoding="utf-8") as fh:
-        json.dump(
-            {"grid_n": GRID_N, "small_grid": SMALL_GRID, "cells": expected},
-            fh,
-            indent=2,
-        )
+    payload = {"grid_n": GRID_N, "small_grid": SMALL_GRID, "cells": expected}
+
+    # The fixture is TRACKED, and generate_curves is not bit-stable across devices
+    # or torch versions (cuDNN picks its ConvTranspose algorithm per device). Writing
+    # unconditionally would silently rewrite the committed golden bytes on any machine
+    # that differs from the canonical CUDA one, leaving a dirty tree and quietly
+    # changing what Task 8 verifies. Bootstrap when absent; refuse to clobber.
+    if os.path.exists(bin_path) and os.path.exists(json_path):
+        with open(bin_path, "rb") as fh:
+            current_bin = fh.read()
+        with open(json_path, "r", encoding="utf-8") as fh:
+            current_json = json.load(fh)
+        if current_bin != blob or current_json != payload:
+            pytest.fail(
+                "tests/fixtures/tiny.bin no longer matches what this run produces.\n"
+                "That is expected when the device, torch version, or cuDNN algorithm\n"
+                "selection changes - generate_curves is not bit-stable across them.\n"
+                "The fixture is committed so Task 8's Node test runs on a fresh clone,\n"
+                "so regenerating it must be deliberate:\n"
+                "    rm demo/tests/fixtures/tiny.bin demo/tests/fixtures/tiny_expected.json\n"
+                "then re-run this test and commit the result."
+            )
+    else:
+        os.makedirs(FIXTURE_DIR, exist_ok=True)
+        with open(bin_path, "wb") as fh:
+            fh.write(blob)
+        with open(json_path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
 
     # A step that only writes files can never fail, which makes it useless as a
     # test. Assert the fixture is one the Node cross-language test can actually use.
