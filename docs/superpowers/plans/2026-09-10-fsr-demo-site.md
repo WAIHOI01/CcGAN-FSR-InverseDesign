@@ -2929,8 +2929,11 @@ node --test tests/             # JS 侧：切片解析与标签规则（与 Pyth
 - 曲线存为 uint8，精度 1/255 ≈ 0.004。参数与评分都是**从量化后的曲线**反推的，
   所以 `.bin` 文件内部完全自洽。
 - 运行时**不依赖 sklearn**：`param_scaler_v3.pkl` 由 sklearn 1.5.1 序列化，当前环境
-  1.7.2 会报 `InconsistentVersionWarning`，因此把 `scale_` / `min_` 预先抽到了
+  1.7.2 会报 `InconsistentVersionWarning`，因此把 scaler 的仿射系数预先抽到了
   `scaler_v3.json`（`extract_scaler.py`，需 sklearn，只在需要重新导出时跑）。
+  注意两边的键名不一样：pickle 里是 sklearn 的 `scale_` / `min_`，JSON 里是
+  `scale` / `data_min`（还有 `data_max`）。反归一化是
+  `physical = scaled * scale + data_min`。**JSON 里没有 `min_` 这个键。**
 ```
 
 - [ ] **Step 4: Write the recording script**
@@ -2955,7 +2958,7 @@ Create `demo/RECORDING.md`:
 | 5 | 模型切到 CcGAN-Soft | 曲线重绘 |
 | 6 | 点一个「推荐案例」 | 滑块跳过去，曲线干净 |
 | 7 | 停顿 1 秒，点「确认此曲线」 | **结构图从底部滑出**，7 个参数从 `—` 变成数值，图上标注逐个淡入 |
-| 8 | 鼠标划过结构图标注 | 展示参数落点 |
+| 8 | 鼠标依次指向 d / r_sq / gap_sq 三个标注，每个停顿 1 秒 | 讲清参数落在哪几个尺寸上（标注是常亮的，没有悬停效果 —— 靠鼠标指） |
 | 9 | 切回 cGAN | 结构图收起，回到初始态 |
 
 旁白要点：目标是**展示生成模型输出的 S 参数**；物理参数由冻结的逆模型给出；
