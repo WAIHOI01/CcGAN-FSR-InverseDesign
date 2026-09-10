@@ -66,6 +66,19 @@ export function getCell(buffer, kPb, kAb) {
   return { curve, params };
 }
 
+// Cheap "does this slot hold bytes" test. Same off-grid / non-integer guards as
+// getCell, but reads only the index word and returns a boolean, so it does not
+// materialise the Uint8Array / Float32Array views. snapToData probes thousands of
+// slots per drag event and only needs this one bit.
+export function hasCell(buffer, kPb, kAb) {
+  if (!Number.isInteger(kPb) || !Number.isInteger(kAb)) return false;
+  if (kPb < 0 || kPb >= GRID_N || kAb < 0 || kAb >= GRID_N) return false;
+
+  const dv = new DataView(buffer);
+  const slot = HEADER_SIZE + (kPb * GRID_N + kAb) * 4;
+  return dv.getUint32(slot, true) !== INVALID;
+}
+
 // uint8 [0,255] -> three float curves in [0,1], ordered S11 | S21 | AR.
 export function splitCurve(curveU8) {
   const n = 141;

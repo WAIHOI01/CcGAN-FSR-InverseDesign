@@ -26,12 +26,14 @@ export function kToGhz(k) {
 export function buildLabel(kPb, pbBw, kAb, abBw) {
   const pbCenter = kToCenterIdx(kPb);
   const abCenter = kToCenterIdx(kAb);
-  // Half-width in index steps = bw / FREQ_STEP_GHZ / 2. With FREQ_STEP_GHZ = 0.1
-  // that is bw * 5, and multiplying (rather than dividing) avoids IEEE754 roundoff:
-  // 0.7 / 0.1 is 6.999999999999999, so the brief's 3.5-step expectation would be
-  // 3.4999999999999996 and the strict equality in tests/tables.test.js would fail.
-  const pbHalf = pbBw * 5;
-  const abHalf = abBw * 5;
+  // Half-width in frequency-index steps: bw / FREQ_STEP_GHZ / 2. labels.py's
+  // build_label ends with dtype=np.float32, so 1.4 / 0.1 / 2 = 6.999999999999999
+  // narrows to exactly 7.0 there. JS doubles keep the roundoff, so we narrow
+  // explicitly with Math.fround (JS's float32 cast) and keep the two in step,
+  // rather than only agreeing by luck for these three bandwidth levels.
+  const halfSteps = (bwGhz) => Math.fround(bwGhz / FREQ_STEP_GHZ / 2);
+  const pbHalf = halfSteps(pbBw);
+  const abHalf = halfSteps(abBw);
   return [pbCenter - pbHalf, pbCenter + pbHalf, abCenter - abHalf, abCenter + abHalf];
 }
 

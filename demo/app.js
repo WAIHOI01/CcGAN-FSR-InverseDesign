@@ -2,7 +2,7 @@
 // figure once the user confirms a curve.
 
 import { clearCurve, drawCurve } from './plot.js';
-import { getCell, parseHeader, splitCurve } from './slice.js';
+import { getCell, hasCell, parseHeader, splitCurve } from './slice.js';
 import {
   AB_BW_LEVELS,
   GRID_N,
@@ -72,25 +72,30 @@ async function loadSlice(modelId, pbBw, abBw) {
 // A cell can be empty for two reasons: the band pair is illegal, or the slice was
 // built with --limit and this column was never populated. Prefer a cell that has
 // bytes; only fall back to a merely-legal one when nothing populated is reachable.
+//
+// This is a JOINT scan over both axes, deliberately not a two-pass coordinate
+// descent. A descent that fixes one axis and scans the other gets trapped whenever
+// the current row and column are both entirely invalid: with kAb pinned at an
+// extreme (e.g. kAb = 70 -> abStop = 147 > 140) every kPb candidate costs Infinity
+// so bestPb never moves, the mirror pass leaves bestAb stuck too, and the slider
+// then sits on an invalid cell while selectCell shows the red "no data" error even
+// though valid cells exist. Scoring a Manhattan distance over the whole grid sees
+// them. (Do not "optimise" this back into a descent.)
 function snapToData(buffer) {
-  const cost = (kPb, kAb) => {
-    const label = buildLabel(kPb, state.pbBw, kAb, state.abBw);
-    if (!isValidLabel(label)) return Infinity;
-    return (getCell(buffer, kPb, kAb) ? 0 : 1000);
-  };
-
   let bestPb = state.kPb;
-  let best = Infinity;
-  for (let k = 0; k < GRID_N; k++) {
-    const c = cost(k, state.kAb) + Math.abs(k - state.kPb);
-    if (c < best) { best = c; bestPb = k; }
-  }
-
   let bestAb = state.kAb;
-  best = Infinity;
-  for (let k = 0; k < GRID_N; k++) {
-    const c = cost(bestPb, k) + Math.abs(k - state.kAb);
-    if (c < best) { best = c; bestAb = k; }
+  let best = Infinity;
+  for (let kPb = 0; kPb < GRID_N; kPb++) {
+    const dx = Math.abs(kPb - state.kPb);
+    if (dx >= best) continue;                  // whole row: min cost is at least dx
+    for (let kAb = 0; kAb < GRID_N; kAb++) {
+      const label = buildLabel(kPb, state.pbBw, kAb, state.abBw);
+      if (!isValidLabel(label)) continue;
+      const dist = dx + Math.abs(kAb - state.kAb);
+      if (dist >= best) continue;              // cost >= dist, cannot beat incumbent
+      const c = dist + (hasCell(buffer, kPb, kAb) ? 0 : 1000);
+      if (c < best) { best = c; bestPb = kPb; bestAb = kAb; }
+    }
   }
 
   const moved = bestPb !== state.kPb || bestAb !== state.kAb;

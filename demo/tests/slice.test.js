@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-import { CURVE_BYTES, GRID_N, INVALID, PAYLOAD_OFFSET, getCell, parseHeader } from '../slice.js';
+import { CURVE_BYTES, GRID_N, INVALID, PAYLOAD_OFFSET, getCell, hasCell, parseHeader } from '../slice.js';
 
 const url = (name) => new URL(`./fixtures/${name}`, import.meta.url);
 const buf = readFileSync(url('tiny.bin'));
@@ -71,4 +71,23 @@ test('returns null for coordinates off the grid', () => {
 
 test('INVALID sentinel is 0xFFFFFFFF', () => {
   assert.equal(INVALID, 0xffffffff);
+});
+
+test('hasCell agrees with getCell for every fixture cell', () => {
+  for (const [key, want] of Object.entries(expected.cells)) {
+    const [kPb, kAb] = key.split(',').map(Number);
+    assert.equal(
+      hasCell(ab, kPb, kAb),
+      getCell(ab, kPb, kAb) !== null,
+      `cell ${key} (want ${want === null ? 'empty' : 'populated'})`
+    );
+  }
+});
+
+test('hasCell returns false off-grid and for non-integer coordinates', () => {
+  assert.equal(hasCell(ab, -1, 0), false);
+  assert.equal(hasCell(ab, 0, -1), false);
+  assert.equal(hasCell(ab, GRID_N, 0), false);
+  assert.equal(hasCell(ab, 0, GRID_N), false);
+  assert.equal(hasCell(ab, 3.5, 2), false);
 });
