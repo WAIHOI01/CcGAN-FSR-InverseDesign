@@ -115,6 +115,12 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #fsr-figure {
   position: relative;
   height: calc(var(--fsr-h) - 16px);
+  /* The percentage coordinates in FSR_TAGS are relative to THIS box, so the box
+     has to be the image, not the full-width panel. Without the ratio the figure
+     spans the whole strip while object-fit: contain paints the image centred and
+     only ~26% as wide, and every tag outside x=37-63% lands on empty background. */
+  aspect-ratio: 6025 / 4506;   /* figs/3_FSR.png */
+  margin: 0 auto;
   background: #fdf8ef;
   border: 1px solid #c8a97e;
   border-radius: 8px;
