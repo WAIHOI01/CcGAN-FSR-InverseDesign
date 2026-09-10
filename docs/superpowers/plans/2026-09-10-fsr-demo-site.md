@@ -1351,26 +1351,38 @@ def test_writes_fixture_for_the_node_test(small_slice):
     # or torch versions (cuDNN picks its ConvTranspose algorithm per device). Writing
     # unconditionally would silently rewrite the committed golden bytes on any machine
     # that differs from the canonical CUDA one, leaving a dirty tree and quietly
-    # changing what Task 8 verifies. Bootstrap when absent; refuse to clobber.
-    if os.path.exists(bin_path) and os.path.exists(json_path):
+    # changing what Task 8 verifies.
+    #
+    # Per-file, not pair-wise. An `exists(a) and exists(b)` gate writes BOTH files
+    # whenever either is missing, so deleting just one of them silently overwrites
+    # the surviving tracked file - the exact failure this guard exists to prevent.
+    # Compare whatever is present; bootstrap whatever is absent. Nothing that
+    # already exists is ever written.
+    stale = []
+    if os.path.exists(bin_path):
         with open(bin_path, "rb") as fh:
-            current_bin = fh.read()
+            if fh.read() != blob:
+                stale.append(bin_path)
+    if os.path.exists(json_path):
         with open(json_path, "r", encoding="utf-8") as fh:
-            current_json = json.load(fh)
-        if current_bin != blob or current_json != payload:
-            pytest.fail(
-                "tests/fixtures/tiny.bin no longer matches what this run produces.\n"
-                "That is expected when the device, torch version, or cuDNN algorithm\n"
-                "selection changes - generate_curves is not bit-stable across them.\n"
-                "The fixture is committed so Task 8's Node test runs on a fresh clone,\n"
-                "so regenerating it must be deliberate:\n"
-                "    rm demo/tests/fixtures/tiny.bin demo/tests/fixtures/tiny_expected.json\n"
-                "then re-run this test and commit the result."
-            )
-    else:
-        os.makedirs(FIXTURE_DIR, exist_ok=True)
+            if json.load(fh) != payload:
+                stale.append(json_path)
+    if stale:
+        pytest.fail(
+            "fixture(s) no longer match what this run produces:\n"
+            + "\n".join(f"    {p}" for p in stale)
+            + "\nThat is expected when the device, torch version, or cuDNN algorithm\n"
+            "selection changes - generate_curves is not bit-stable across them.\n"
+            "The fixture is committed so Task 8's Node test runs on a fresh clone,\n"
+            "so regenerating it must be deliberate: delete the file(s) named above\n"
+            "and re-run this test, then commit the result."
+        )
+
+    os.makedirs(FIXTURE_DIR, exist_ok=True)
+    if not os.path.exists(bin_path):
         with open(bin_path, "wb") as fh:
             fh.write(blob)
+    if not os.path.exists(json_path):
         with open(json_path, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, indent=2)
 
@@ -3049,7 +3061,7 @@ git commit -m "docs(demo): usage README and recording storyboard"
 | 5 | §5 样式细节未定 | 深色主题、`--fsr-h` 控制揭晓动画 | spec 只定了版式与动画意图，配色由本计划补全；改配色只需动 `style.css` 的 `:root` |
 | 6 | §4.4 header 只列到 `pb_bw`/`ab_bw`（4+2+2+1+1+4+4 = 18B） | header 补两个字段：`payload_offset u32 @18`、`count u32 @22`，再补 6 字节保留位凑满 **32B**（Task 3/8） | §4.4 是格式草图，没写"其后 N 字节留空"，照抄会得到一个 18B header、`payload_start` 落在 20182 而非 20196 —— 索引与 payload 整体前移 14 字节。显式写入 `payload_offset` 让格式自描述，JS 读端不必硬编码 20196，且能据此校验。Python 与 JS 两侧已核对一致（`getUint32(18)` / `getUint32(22)`） |
 | 7 | §7 未规定冒烟网格大小 | Task 6 的小切片夹具改用 **`pb_bw=0.4, ab_bw=0.7`**（而非 `0.8/1.4`）；冒烟跑 `--limit 4` 改为 **`--limit 12`** | 小网格上带心只铺到 `2.0 + 0.2*(grid_n-1)` GHz，两条带要分离需带心相隔 `≥ (pb_bw+ab_bw)/0.2` 个格。实测 8×8 下 `0.8/1.4` 需要 11 格间距，**0 有效格**，8 个测试里 3 个直接失败；`0.4/0.7` 只要 6 格，得 16/64。同理 `--limit 4` 的 9 片全是 0 有效格，是空心冒烟；`--limit 12` 实测 8/9 片非空（174 格），剩 1 片空正好覆盖 `build_slice` 的空切片分支。**全量 71×71 不受影响**（`0.8/1.4` 有 3540 有效格）。Task 8 的 JS 读端不锁带宽，夹具换带宽对它透明 |
-| 8 | §7 未规定夹具写盘语义 | `test_writes_fixture_for_the_node_test` 改为**存在即比对、不一致则 `pytest.fail`**，仅缺失时写入（Task 6 复审后修正） | 原实现每次运行都无条件覆写 `tiny.bin` / `tiny_expected.json`，而这两个文件**已入库**。`generate_curves` 的输出不是跨设备/跨 torch 版本逐字节稳定的（cuDNN 按设备选 ConvTranspose 算法，见偏差 2 的实测 ~0.007）。在换机器或升级 torch 后跑一次测试，就会**静默改写入库的黄金夹具**、留下脏工作区，并悄悄改变 Task 8 实际校验的内容。改成"缺失才写、不一致就大声失败"后，漂移变成一条带处置说明的失败信息，而不是一次会被 `git add -A` 带走的静默改写 |
+| 8 | §7 未规定夹具写盘语义 | `test_writes_fixture_for_the_node_test` 改为**存在即比对、不一致则 `pytest.fail`**，仅缺失时写入（Task 6 复审后修正） | 原实现每次运行都无条件覆写 `tiny.bin` / `tiny_expected.json`，而这两个文件**已入库**。`generate_curves` 的输出不是跨设备/跨 torch 版本逐字节稳定的（cuDNN 按设备选 ConvTranspose 算法，见偏差 2 的实测 ~0.007）。在换机器或升级 torch 后跑一次测试，就会**静默改写入库的黄金夹具**、留下脏工作区，并悄悄改变 Task 8 实际校验的内容。改成"缺失才写、不一致就大声失败"后，漂移变成一条带处置说明的失败信息，而不是一次会被 `git add -A` 带走的静默改写。第一版守卫写成 `exists(bin) and exists(json)`，只删其中一个文件时 `else` 分支会**同时写两个**、覆盖幸存的那个 —— 复查抓到了，改成**逐文件判定**：存在的必须匹配，缺失的才补写，任何已存在的文件都不会被写 |
 | 9 | ——（复审附带的小修） | Task 6 的 6 处小修：注释更正为"存的是量化后的 uint8"；`test_only_valid_cells_are_stored` 上界改为 `SMALL_GRID * SMALL_GRID`；`--dry-run` 不再建目录、末尾打印如实区分 dry run；`--limit` 帮助文本改为"N×N 子网格"；`model_labels` 提为模块级 `MODEL_LABELS` 并加断言；`recommended` 补降序断言 | 逐条都是"文字与代码不符"或"断言恒真"。其中 `count < GRID_N*GRID_N` 写在 8×8 切片上恒成立，这个测试本来要证明的"稀疏"其实从未被验证；`recommended` 的排名是推荐按钮的数据来源，属于契约而非细节，之前没有任何断言覆盖 |
 
 ---
