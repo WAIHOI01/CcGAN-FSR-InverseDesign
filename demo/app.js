@@ -113,7 +113,11 @@ function currentLabel() {
 
 function renderSlot(slot) {
   const label = currentLabel();
-  const band = slot === 0 ? [label[0], label[1]] : [label[2], label[3]];
+  // Slot 0/1 are S11 and S21, which the passband marks; slot 2 is AR, marked by the
+  // absorption band. The kind travels with the band so the highlight is drawn in the
+  // colour of the band it actually represents rather than one shared colour.
+  const absorption = slot === 2;
+  const band = absorption ? [label[2], label[3]] : [label[0], label[1]];
 
   const canvas = el(PLOT_IDS[slot]);
   if (!state.cell) {
@@ -121,7 +125,7 @@ function renderSlot(slot) {
     return;
   }
   const curves = splitCurve(state.cell.curve);
-  drawCurve(canvas, curves[slot], band);
+  drawCurve(canvas, curves[slot], band, absorption ? 'ab' : 'pb');
 }
 
 function renderPlots() {
