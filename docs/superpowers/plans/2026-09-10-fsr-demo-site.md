@@ -1712,7 +1712,12 @@ header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
   grid-template-columns: 240px minmax(0, 1fr) 260px;
   gap: 14px;
   padding: 0 24px 16px;
-  height: calc(100vh - var(--fsr-h) - 84px);
+  /* 128px = header (~82px: 28px vertical padding + 30px h1 + 4px margin + 19.5px p)
+     + the #status bar below the grid (44px: 24px padding + 20px min-height). The
+     original 84px omitted #status, so the page was always 100vh + ~41px tall: a
+     permanent vertical scrollbar, and #status parked below the fold where its
+     messages could never be seen. */
+  height: calc(100vh - var(--fsr-h) - 128px);
   transition: height 420ms ease;
 }
 
@@ -2650,17 +2655,22 @@ function render() {
 function setReveal(open) {
   state.confirmed = open;
   const panel = el('fsr-reveal');
-  const dashboard = el('dashboard');
 
+  // The dashboard's height is NOT set here. style.css sizes it as
+  // `calc(100vh - var(--fsr-h) - 128px)`, so flipping `--fsr-h` on the root
+  // element is the single lever that drives it - and because `height` is a
+  // transitionable property and custom-property substitution happens at
+  // computed-value time, the dashboard animates over the same 420ms as the
+  // panel with no JS-driven tweening. An earlier version duplicated the whole
+  // formula here as an inline style; that put the header/status constant in two
+  // places, and it is exactly how the stale `84px` survived in one of them.
   if (open) {
     document.documentElement.style.setProperty('--fsr-h', `${FSR_PANEL_PX}px`);
     panel.classList.add('open');
-    dashboard.style.height = `calc(100vh - ${FSR_PANEL_PX}px - 84px)`;
     renderFsrTags();
   } else {
     panel.classList.remove('open');
     document.documentElement.style.setProperty('--fsr-h', '0px');
-    dashboard.style.height = '';
   }
   render();
 }
@@ -3071,6 +3081,7 @@ git commit -m "docs(demo): usage README and recording storyboard"
 | 8 | §7 未规定夹具写盘语义 | `test_writes_fixture_for_the_node_test` 改为**存在即比对、不一致则 `pytest.fail`**，仅缺失时写入（Task 6 复审后修正） | 原实现每次运行都无条件覆写 `tiny.bin` / `tiny_expected.json`，而这两个文件**已入库**。`generate_curves` 的输出不是跨设备/跨 torch 版本逐字节稳定的（cuDNN 按设备选 ConvTranspose 算法，见偏差 2 的实测 ~0.007）。在换机器或升级 torch 后跑一次测试，就会**静默改写入库的黄金夹具**、留下脏工作区，并悄悄改变 Task 8 实际校验的内容。改成"缺失才写、不一致就大声失败"后，漂移变成一条带处置说明的失败信息，而不是一次会被 `git add -A` 带走的静默改写。第一版守卫写成 `exists(bin) and exists(json)`，只删其中一个文件时 `else` 分支会**同时写两个**、覆盖幸存的那个 —— 复查抓到了，改成**逐文件判定**：存在的必须匹配，缺失的才补写，任何已存在的文件都不会被写 |
 | 9 | ——（复审附带的小修） | Task 6 的 6 处小修：注释更正为"存的是量化后的 uint8"；`test_only_valid_cells_are_stored` 上界改为 `SMALL_GRID * SMALL_GRID`；`--dry-run` 不再建目录、末尾打印如实区分 dry run；`--limit` 帮助文本改为"N×N 子网格"；`model_labels` 提为模块级 `MODEL_LABELS` 并加断言；`recommended` 补降序断言 | 逐条都是"文字与代码不符"或"断言恒真"。其中 `count < GRID_N*GRID_N` 写在 8×8 切片上恒成立，这个测试本来要证明的"稀疏"其实从未被验证；`recommended` 的排名是推荐按钮的数据来源，属于契约而非细节，之前没有任何断言覆盖 |
 | 10 | §7 验证命令写 `node --test tests/` | 全计划统一改为**裸 `node --test`**（7 处：`package.json` 的 `test` 脚本、Task 8/9/10/11 的验证命令与 README） | 本机 Node **v24.14.1** 实测 `node --test tests/` 报 `Cannot find module ...\tests` —— 它把目录参数当入口脚本解析，测试一个都跑不到；裸 `node --test` 自动发现并对 Task 8 的计划代码跑出 **6/6 通过**。若不改，Task 8 和 Task 11 会各撞一次同样的报错，且看起来像代码问题而不是命令问题 |
+| 11 | §5 未规定仪表盘高度常量 | `#dashboard` 的 `height` 由 `calc(100vh - var(--fsr-h) - 84px)` 改为 **`- 128px`** | 原来的 84px 只算了 header（~81.5px），漏掉文档流里它下方的 `#status`（44px）。于是整页恒为 `100vh + ~41.5px`：1920×1080 录屏时**右边缘一直挂着纵向滚动条**，且 `#status` 落在 y≈1077–1121px、**整条在折线下**——而 `#status` 正是 Task 10 写进度与报错的地方，等于它在录屏里永远不会被看见。128px 而非精确的 125.5px，是留 ~2.5px 余量防止亚像素取整把滚动条又带回来；`box-sizing: border-box` 是全局的，所以 grid 自身那 16px 底部内边距已经算在高度里、不能重复计。同时删掉 Task 10 `setReveal()` 里的 `dashboard.style.height = calc(...)`：它把同一个常量抄到了第二处，而留一处才对 —— `--fsr-h` 一变 CSS 的 `height` 就跟着变，且 `height` 可过渡、自定义属性在 computed-value 阶段替换，所以仪表盘照样跟着面板一起动 420ms，不需要 JS 补一个内联高度。内联那行被删后 `const dashboard` 也无用了，一并去掉 |
 
 ---
 
