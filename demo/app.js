@@ -259,10 +259,12 @@ function renderRecommended() {
     const btn = document.createElement('button');
     btn.textContent = `${entry.pb_center_ghz}/${entry.ab_center_ghz}`;
     // Deliberately NOT the raw self-consistency score. The metric is
-    // 1 - RMSE over two curves that both live in [0,1], so its useful range is
-    // about [0.5, 0.8] and it reads as "worse than it is" to anyone watching the
-    // recording (spec §4.5's illustrative 0.93 is unreachable here). The span is
-    // what the button actually jumps to, so that is what the tooltip should say.
+    // 1 - RMSE over two curves that both live in [0,1], and the scores it
+    // produces are packed tight: across all 108 recommended entries they run
+    // 0.8501..0.9804, and within a single slice the 1st and 3rd curated cases
+    // differ by as little as 0.0008 (at most 0.0264). A four-decimal score would
+    // dangle precision the metric does not have. The span is what the button
+    // actually jumps to, so that is what the tooltip should say.
     const span = (center, bw) =>
       `${(center - bw / 2).toFixed(1)}–${(center + bw / 2).toFixed(1)} GHz`;
     btn.title =
