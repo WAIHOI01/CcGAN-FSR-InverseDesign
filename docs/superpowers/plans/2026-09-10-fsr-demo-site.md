@@ -2721,6 +2721,15 @@ function bindControls() {
   window.addEventListener('resize', () => {
     if (state.cell) renderPlots();
   });
+
+  // setReveal() calls render() immediately, but the dashboard height animates over
+  // 420ms — so at that moment getBoundingClientRect() still reports the OLD canvas
+  // box. drawCurve would size the backing store to it and CSS would then stretch
+  // the result, leaving the curves visibly distorted for the rest of the recording.
+  // Redraw once the height transition settles.
+  el('fsr-reveal').addEventListener('transitionend', (e) => {
+    if (e.propertyName === 'height' && state.cell) renderPlots();
+  });
 }
 
 // Pre-flight: a model whose slices are missing must not appear selectable, or the
@@ -2801,7 +2810,7 @@ boot();
 
 - [ ] **Step 6: Verify the whole flow end to end**
 
-先备一小份真实数据（全量太慢，用 8 列冒烟）。**预计算在 `demo/` 下跑，服务在仓库根目录起**：
+先备一小份真实数据（全量太慢，用 12 列冒烟）。**预计算在 `demo/` 下跑，服务在仓库根目录起**：
 
 ```bash
 cd demo && python precompute.py --limit 12 --out-dir data
@@ -2811,14 +2820,14 @@ cd .. && python -m http.server 8000
 打开 `http://localhost:8000/demo/`，逐项确认：
 
 1. 页面加载后**结构图区域不可见**，曲线区占满高度
-2. 拖动「通带中心」滑块 → 三条曲线实时重绘，S11/S21 上的高亮块跟随移动
-3. 拖动「吸收中心」滑块 → AR 上的高亮块移动
+2. 拖动「通带中心」滑块 → 三条曲线实时重绘，**S11** 上的高亮块跟随移动（S21/AR 跟的是吸收带，不动）
+3. 拖动「吸收中心」滑块 → **S21 与 AR** 上的高亮块一起移动
 4. 切换「通带带宽」三档 → 高亮块**变宽变窄**，曲线形态变化
 5. 切换模型四档 → 曲线重绘，无卡顿
 6. `--limit 12` 时把通带滑块拖到右端 → 滑块**自己弹回**有数据的格点，状态栏出现「已就近吸附到有数据的格点」
 7. 把通带中心拖到与吸收带重叠的位置 → 滑块**跳过**该区间，不出现红色报错
 8. 点「推荐案例」按钮 → 滑块跳到该格点
-9. 点「确认此曲线」→ **结构图从底部滑出**，右栏 7 个参数从 `—` 变成数值，结构图上 7 个标注逐个淡入
+9. 点「确认此曲线」→ **结构图从底部滑出**，右栏 7 个参数从 `—` 变成数值，结构图上 7 个标注逐个淡入；**动画结束后三条曲线仍是清晰的，没有横向或纵向拉伸**（若拉伸说明 `transitionend` 重绘没生效）
 10. 再点一次 → 结构图收起，参数回到 `—`
 11. 拉伸窗口 → 曲线跟着缩放且不模糊
 
