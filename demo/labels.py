@@ -56,7 +56,14 @@ def build_label(pb_center_idx, pb_bw_ghz, ab_center_idx, ab_bw_ghz):
 def is_valid_label(label):
     """False when a band leaves [0, MAX_IDX], is inverted/empty, or overlaps.
 
-    Touching bands (pb_stop == ab_start) are allowed, matching the heatmap scan.
+    This is spec section 4.3: the only invalid conditions are an overlap between
+    the two bands, or either band leaving [0, MAX_IDX]. Touching bands
+    (pb_stop == ab_start) are allowed.
+
+    This differs BY DESIGN from the scan in code/plot_heatmap.py, which clamps
+    bands at the [0, 140] edges and requires a gap between the two bands. Do not
+    assume parity: here an edge-clipped band is rejected rather than silently
+    moved to fit, and only a real overlap is refused.
     """
     pb_start, pb_stop, ab_start, ab_stop = (float(v) for v in label)
     if pb_start < 0.0 or pb_stop > MAX_IDX:

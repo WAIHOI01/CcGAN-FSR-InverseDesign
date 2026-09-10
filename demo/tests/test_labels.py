@@ -60,7 +60,26 @@ def test_rejects_overlapping_bands():
 
 def test_allows_touching_bands():
     # passband ends exactly where absorption begins
+    #
+    # Deliberate deviation from code/plot_heatmap.py's scan, which rejects
+    # touching bands (`if pe >= as_: continue`) and demands at least a one-index
+    # gap. Spec section 4.3 makes only *overlap* invalid, so touching is kept
+    # permissive here. Such cells score low under the later scoring stage and
+    # never reach `recommended`, so there is nothing to gain by refusing them.
     assert is_valid_label(np.array([60.0, 80.0, 80.0, 100.0], dtype=np.float32))
+
+
+def test_rejects_edge_centred_narrow_band():
+    # Deliberate deviation from code/plot_heatmap.py's scan, which clamps with
+    # `ps = max(0, ...)` / `pe = min(FREQ_LEN - 1, ...)` and so silently shifts
+    # the band the user chose. Here an edge-clipped band is refused instead: a
+    # demo that answers a 2.0 GHz request with a band centred at 2.2 GHz is worse
+    # than one that says the choice is invalid.
+    #
+    # 0.4 GHz is the narrowest demo bandwidth: 4 index steps, half-width 2. Even
+    # that still runs off the end at the first and last slice.
+    assert not is_valid_label(build_label(0, 0.4, 60, 1.4))      # pb would start at -2
+    assert not is_valid_label(build_label(140, 0.4, 60, 1.4))    # pb would stop at 142
 
 
 def test_rejects_inverted_band():
