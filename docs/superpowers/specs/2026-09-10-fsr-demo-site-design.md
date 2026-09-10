@@ -84,7 +84,11 @@
 
 这从数据侧再次印证了 Table I 中 `d` 的范围（0.20–0.60）是完整且正确的。
 
-> **前置阻塞项**：`sweep_0513/cDDPM_baseline/model/final.pth` 与 `final_new.pth` 经 MD5 校验**字节完全相同**（`cb30468d64528fbd192a0f6e6a094e05`），而该目录的 `log.csv` 记录了 30000 epoch 的训练却没有任何对应的 `.pth`。也就是说**这份权重很可能不是 30000 epoch 的那一版**。开工前必须先确认 cDDPM 用哪份权重；如果就是这份，演示时不要在界面上标注 epoch 数。
+**cDDPM 权重已确认**：使用 `sweep_0513/cDDPM_baseline/model/final.pth`，即 30000 epoch 的训练结果（用户确认）。
+
+已实测加载：`UNet1D(in_ch=5, out_ch=3, base_ch=64)`，112 个 key，1,929,059 参数，`load_state_dict` 通过。注意 `base_ch` 必须是 **64** —— 同目录的 `epoch3.pth`（4.39 MB）是更早一版的架构，`label_mlp.0.weight` 尺寸不匹配，无法载入，不要拿它当参照。
+
+> 该目录的 `log.csv` 与 `final.pth` 时间戳对不上（`final.pth` mtime 5/14，`log.csv` mtime 8/16 且记录至 epoch 30000），且 `final_new.pth` 与 `final.pth` MD5 完全相同（`cb30468d64528fbd192a0f6e6a094e05`）。**功能上不影响** —— 权重能正常加载、也能正常出图 —— 但如果后续要写进论文或对外说明，建议再核对一次 epoch 归属。
 
 **两个容易踩的调用差异**（预计算脚本必须分别处理）：
 
@@ -269,7 +273,7 @@ payload     每有效格连续 451B：
 | 风险 | 影响 | 应对 |
 |---|---|---|
 | **scaler 由 sklearn 1.5.1 序列化，当前环境 1.7.2** | 反归一化可能静默偏移，参数全错但不报错 | 预计算与逆模型推理必须在 pinned 到 1.5.1 的环境里跑；开工前先验证一次往返 |
-| cDDPM 30000 epoch 权重缺失 | 界面上标注的 epoch 与权重不符 | §3 已列为前置阻塞项，先确认再开工 |
+| cDDPM `final.pth` 的 epoch 归属与文件时间戳不符 | 仅影响对外表述，不影响功能 | 用户已确认它就是 30000 epoch 版本；权重加载正常。若写进论文再核对一次（§3） |
 | 生成质量在带宽档位边缘下降 | 某些格子的曲线明显不合理 | §4.6 的打分就是为了把推荐案例锚在优质区；无效/低分格不进入推荐 |
 | 43 MB 静态数据进 git | 仓库膨胀 | `demo/data/` 加入 `.gitignore`，只提交 `precompute.py` 与 `manifest.json` 的模板 |
 
@@ -299,9 +303,13 @@ demo/
 - ✅ `v3_inverse_multibranch_resnet_FSR/.../inverse_multibranch_resnet_best_v3.pth` 加载成功，`input_size=423` / `output_size=7`
 - ✅ `param_scaler_v3.pkl` 读出 7 个特征的真实范围，与 Table I 吻合
 
+- ✅ cDDPM 权重已确认（`sweep_0513/cDDPM_baseline/model/final.pth`，`UNet1D(base_ch=64)` 加载通过，112 key / 1,929,059 参数）
+- ✅ `model/cGAN_baseline/Generator_epoch30000.pth` 载入 `Baseline_cGAN_Generator` 通过（436,984 参数）
+- ✅ `v3_forward_resnetmlp_FSR/model/forward_resnetmlp_best_v3.pth` 载入 `ForwardResNetMLP(7→423)` 通过（2,330,535 参数）
+- ✅ `.gitignore` 已添加，已忽略 `.superpowers/` 与 `demo/data/`
+
+> 正模型类名是 **`ForwardResNetMLP`**，不是 `ResNetMLP`。构造签名 `ForwardResNetMLP(input_size=7, output_size=423)`，输出 423 维 = S11‖S21‖AR，与逆模型输入同序（`code/utils.py` 的 `curve_all = concatenate((s11, s21, ar))`）。顺序错位不会报错，只会静默给出错误的评分。
+
 **仍需完成**：
 
-1. **确认 cDDPM 使用哪份权重**（§3）—— 这是唯一阻塞项
-2. 验证 `model/cGAN_baseline/Generator_epoch30000.pth` 能载入 `Baseline_cGAN_Generator`（`sweep_0307` 的两个在前期工作中已验证可载入 `WCcGAN_Generator`）
-3. **固定 sklearn 到 1.5.1** 并验证 scaler 往返 —— 当前环境 1.7.2，加载 `param_scaler_v3.pkl` 已实测触发 `InconsistentVersionWarning`
-4. 把 `.superpowers/` 与 `demo/data/` 写进 `.gitignore`（当前仓库无 `.gitignore`）
+1. **固定 sklearn 到 1.5.1** —— 当前环境 1.7.2，加载 `param_scaler_v3.pkl` 已实测触发 `InconsistentVersionWarning`。这是唯一剩余的开工前置项
