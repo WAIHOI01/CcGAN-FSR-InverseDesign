@@ -1187,7 +1187,7 @@ def score_cells(engine, curves, params):
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `cd demo && python -m pytest tests/test_scoring.py -v`
-Expected: 7 passed。
+Expected: 6 passed。
 
 - [ ] **Step 5: Commit**
 
