@@ -2231,24 +2231,26 @@ export function drawCurve(canvas, curve, band) {
     ctx.fillRect(x0, PAD.top, x1 - x0, plotH);
   }
 
-  // grid
+  // grid, at data values rather than even pixel fractions
   ctx.strokeStyle = cssVar('--line', '#2a323c');
   ctx.lineWidth = 1;
   ctx.beginPath();
-  for (let g = 0; g <= 4; g++) {
-    const yy = PAD.top + (g / 4) * plotH;
+  for (const v of [0, 0.25, 0.5, 0.75, 1.0]) {
+    const yy = y(v);
     ctx.moveTo(PAD.left, yy);
     ctx.lineTo(PAD.left + plotW, yy);
   }
   ctx.stroke();
 
-  // axes labels
+  // axes labels. Placed through y() rather than at PAD.top / PAD.top + plotH:
+  // Y_MAX is 1.05 for headroom, so PAD.top is the position of 1.05, not 1.0.
+  // Labeling the top gridline "1.0" would overstate it by 5% of the y-range.
   ctx.fillStyle = cssVar('--muted', '#8b98a6');
   ctx.font = '10px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  ctx.fillText('1.0', PAD.left - 5, PAD.top);
-  ctx.fillText('0.0', PAD.left - 5, PAD.top + plotH);
+  ctx.fillText('1.0', PAD.left - 5, y(1.0));
+  ctx.fillText('0.0', PAD.left - 5, y(0.0));
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -3082,6 +3084,7 @@ git commit -m "docs(demo): usage README and recording storyboard"
 | 9 | ——（复审附带的小修） | Task 6 的 6 处小修：注释更正为"存的是量化后的 uint8"；`test_only_valid_cells_are_stored` 上界改为 `SMALL_GRID * SMALL_GRID`；`--dry-run` 不再建目录、末尾打印如实区分 dry run；`--limit` 帮助文本改为"N×N 子网格"；`model_labels` 提为模块级 `MODEL_LABELS` 并加断言；`recommended` 补降序断言 | 逐条都是"文字与代码不符"或"断言恒真"。其中 `count < GRID_N*GRID_N` 写在 8×8 切片上恒成立，这个测试本来要证明的"稀疏"其实从未被验证；`recommended` 的排名是推荐按钮的数据来源，属于契约而非细节，之前没有任何断言覆盖 |
 | 10 | §7 验证命令写 `node --test tests/` | 全计划统一改为**裸 `node --test`**（7 处：`package.json` 的 `test` 脚本、Task 8/9/10/11 的验证命令与 README） | 本机 Node **v24.14.1** 实测 `node --test tests/` 报 `Cannot find module ...\tests` —— 它把目录参数当入口脚本解析，测试一个都跑不到；裸 `node --test` 自动发现并对 Task 8 的计划代码跑出 **6/6 通过**。若不改，Task 8 和 Task 11 会各撞一次同样的报错，且看起来像代码问题而不是命令问题 |
 | 11 | §5 未规定仪表盘高度常量 | `#dashboard` 的 `height` 由 `calc(100vh - var(--fsr-h) - 84px)` 改为 **`- 128px`** | 原来的 84px 只算了 header（~81.5px），漏掉文档流里它下方的 `#status`（44px）。于是整页恒为 `100vh + ~41.5px`：1920×1080 录屏时**右边缘一直挂着纵向滚动条**，且 `#status` 落在 y≈1077–1121px、**整条在折线下**——而 `#status` 正是 Task 10 写进度与报错的地方，等于它在录屏里永远不会被看见。128px 而非精确的 125.5px，是留 ~2.5px 余量防止亚像素取整把滚动条又带回来；`box-sizing: border-box` 是全局的，所以 grid 自身那 16px 底部内边距已经算在高度里、不能重复计。同时删掉 Task 10 `setReveal()` 里的 `dashboard.style.height = calc(...)`：它把同一个常量抄到了第二处，而留一处才对 —— `--fsr-h` 一变 CSS 的 `height` 就跟着变，且 `height` 可过渡、自定义属性在 computed-value 阶段替换，所以仪表盘照样跟着面板一起动 420ms，不需要 JS 补一个内联高度。内联那行被删后 `const dashboard` 也无用了，一并去掉 |
+| 12 | Task 9 的 `plot.js` 把顶部刻度画在 `PAD.top` | 网格线改按**数据值**绘制（`for (const v of [0, 0.25, 0.5, 0.75, 1.0])`，用 `y(v)` 定位），两条刻度标签也改用 `y(1.0)` / `y(0.0)` 定位，并加注释说明原因（Task 9 复审后修正） | `Y_MAX = 1.05` 是为留余量（曲线值恰好为 1.0 时不贴在顶框上），但原代码把顶部网格线与 `"1.0"` 标签都放在 `PAD.top` —— 而 `PAD.top` 对应的是 **1.05**，真正的 1.0 在它下方 `plotH` 的 4.76%（400×200 画布上 y=21.9 对 y=14，差 ~7.9px）。等于顶部刻度高报了 y 值域的 5%，读图的人会按错误的比例尺读曲线。原网格线画在 `g/4` 的等分像素上，落点是 1.05/0.7875/0.525/0.2625/0.0，只有一个整数；改成按数据值画之后，网格线与标签一一对应。**注意别把 `Y_MAX` 改成 1.0 来"修"这个** —— 那样曲线最大值会贴着顶框，1.6px 的线宽会被画布上边缘切掉一半 |
 
 ---
 
