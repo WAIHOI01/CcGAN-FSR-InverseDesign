@@ -2923,6 +2923,7 @@ git commit -m "docs(demo): usage README and recording storyboard"
 | 3 | §7 前端**不写**自动化测试 | `slice.js` / `tables.js` 的纯逻辑加 Node 测试（Task 8、10） | 字节序和偏移写错是静默的，只有交叉校验能抓住。这些是纯函数，测试成本几乎为零；**交互部分仍不写自动化测试**，沿用 spec 的手工 checklist |
 | 4 | §7 切片往返"逐字节相等" | 断言误差 ≤ 1/255（Task 6） | 曲线以 uint8 存盘，精度损失是设计的一部分，逐字节相等既做不到也不该要求。真正的保证是 `.bin` 内部自洽：参数与评分都是从量化后的曲线反推的 |
 | 5 | §5 样式细节未定 | 深色主题、`--fsr-h` 控制揭晓动画 | spec 只定了版式与动画意图，配色由本计划补全；改配色只需动 `style.css` 的 `:root` |
+| 6 | §4.4 header 只列到 `pb_bw`/`ab_bw`（4+2+2+1+1+4+4 = 18B） | header 补两个字段：`payload_offset u32 @18`、`count u32 @22`，再补 6 字节保留位凑满 **32B**（Task 3/8） | §4.4 是格式草图，没写"其后 N 字节留空"，照抄会得到一个 18B header、`payload_start` 落在 20182 而非 20196 —— 索引与 payload 整体前移 14 字节。显式写入 `payload_offset` 让格式自描述，JS 读端不必硬编码 20196，且能据此校验。Python 与 JS 两侧已核对一致（`getUint32(18)` / `getUint32(22)`） |
 
 ---
 
