@@ -688,7 +688,7 @@ import numpy as np
 import pytest
 import torch
 
-from labels import MAX_IDX, build_label, grid_k_to_center_idx
+from labels import MAX_IDX, build_label
 from models_io import (
     CURVE_DIM,
     MODEL_IDS,
@@ -713,7 +713,7 @@ def test_all_four_models_load(engine):
 
 @pytest.mark.parametrize("model_id", MODEL_IDS)
 def test_curve_shape_and_range(engine, model_id):
-    label = build_label(grid_k_to_center_idx(20), 0.8, grid_k_to_center_idx(120), 1.4)
+    label = build_label(20, 0.8, 120, 1.4)
     curve = generate_curve(engine, model_id, label)
 
     assert curve.shape == (3, 141)
@@ -725,11 +725,11 @@ def test_curve_shape_and_range(engine, model_id):
 
 @pytest.mark.parametrize("model_id", MODEL_IDS)
 def test_params_shape_and_finite(engine, model_id):
-    label = build_label(grid_k_to_center_idx(20), 0.8, grid_k_to_center_idx(120), 1.4)
+    label = build_label(20, 0.8, 120, 1.4)
     curve = generate_curve(engine, model_id, label)
     params = predict_params(engine, curve.reshape(-1))
 
-    assert params.shape == (7,)
+    assert params.shape == (1, 7)
     assert np.isfinite(params).all()
 
 
@@ -737,14 +737,14 @@ def test_params_shape_and_finite(engine, model_id):
 def test_gan_models_are_deterministic_given_fixed_noise(engine, model_id):
     if model_id == "cddpm":
         pytest.skip("cDDPM determinism is covered by the seed test below")
-    label = build_label(grid_k_to_center_idx(30), 0.4, grid_k_to_center_idx(100), 2.3)
+    label = build_label(30, 0.4, 100, 2.3)
     a = generate_curve(engine, model_id, label, fixed_noise=engine.fixed_noise)
     b = generate_curve(engine, model_id, label, fixed_noise=engine.fixed_noise)
     np.testing.assert_array_equal(a, b)
 
 
 def test_cddpm_is_reproducible_under_a_fixed_seed(engine):
-    label = build_label(grid_k_to_center_idx(30), 0.4, grid_k_to_center_idx(100), 2.3)
+    label = build_label(30, 0.4, 100, 2.3)
     a = generate_curve(engine, "cddpm", label, seed=1234)
     b = generate_curve(engine, "cddpm", label, seed=1234)
     np.testing.assert_array_equal(a, b)
@@ -753,8 +753,8 @@ def test_cddpm_is_reproducible_under_a_fixed_seed(engine):
 def test_batched_matches_single(engine):
     labels = np.stack(
         [
-            build_label(grid_k_to_center_idx(10), 0.8, grid_k_to_center_idx(100), 1.4),
-            build_label(grid_k_to_center_idx(30), 0.8, grid_k_to_center_idx(120), 1.4),
+            build_label(10, 0.8, 100, 1.4),
+            build_label(30, 0.8, 120, 1.4),
         ]
     )
     batched = generate_curves(engine, "ccgan_hard", labels, fixed_noise=engine.fixed_noise)
@@ -764,7 +764,7 @@ def test_batched_matches_single(engine):
 
 
 def test_predict_params_accepts_flat_and_channeled(engine):
-    label = build_label(grid_k_to_center_idx(20), 0.8, grid_k_to_center_idx(120), 1.4)
+    label = build_label(20, 0.8, 120, 1.4)
     curve = generate_curve(engine, "ccgan_soft", label)
     flat = predict_params(engine, curve.reshape(-1))
     chan = predict_params(engine, curve)
@@ -773,7 +773,7 @@ def test_predict_params_accepts_flat_and_channeled(engine):
 
 def test_retrieved_params_land_inside_table_i(engine):
     """A well-supported label should retrieve in-range physical parameters."""
-    label = build_label(grid_k_to_center_idx(20), 0.8, grid_k_to_center_idx(120), 1.4)
+    label = build_label(20, 0.8, 120, 1.4)
     curve = generate_curve(engine, "ccgan_soft", label)
     params = predict_params(engine, curve.reshape(-1))
 
@@ -1047,7 +1047,7 @@ Create `demo/tests/test_scoring.py`:
 import numpy as np
 import pytest
 
-from labels import build_label, grid_k_to_center_idx
+from labels import build_label
 from models_io import generate_curve, load_engine, predict_params
 from scoring import params_in_range, score_cells, self_consistency
 
@@ -1059,7 +1059,7 @@ def engine():
 
 @pytest.fixture(scope="module")
 def sample(engine):
-    label = build_label(grid_k_to_center_idx(20), 0.8, grid_k_to_center_idx(120), 1.4)
+    label = build_label(20, 0.8, 120, 1.4)
     curve = generate_curve(engine, "ccgan_soft", label)
     params = predict_params(engine, curve.reshape(-1))
     return curve, params
