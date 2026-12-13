@@ -28,19 +28,22 @@ def plot_loss_compare(
     forward_arch="resnetmlp",
     inverse_arch="multibranch_resnet",
     suffix="v3",
+    inverse_output="linear",
     inverse_csv=None,
     tandem_csv=None,
     forward_csv=None,
     out_dir=None,
     smooth_window=61,
 ):
+    output_tag = "" if inverse_output == "sigmoid" else f"_{inverse_output}"
     if inverse_csv is None:
         inverse_csv = os.path.join(
-            PROJECT_ROOT, f"{suffix}_inverse_{inverse_arch}_FSR", "csv", f"inverse_{inverse_arch}_{suffix}.csv"
+            PROJECT_ROOT, f"{suffix}_inverse_{inverse_arch}{output_tag}_FSR",
+            "csv", f"inverse_{inverse_arch}_{suffix}.csv",
         )
     if tandem_csv is None:
         tandem_csv = os.path.join(
-            PROJECT_ROOT, f"{suffix}_tandem_inverse_{inverse_arch}_{forward_arch}_FSR",
+            PROJECT_ROOT, f"{suffix}_tandem_inverse_{inverse_arch}{output_tag}_{forward_arch}_FSR",
             "csv", f"tandem_inverse_{inverse_arch}_{forward_arch}_{suffix}.csv",
         )
     if forward_csv is None:
@@ -49,7 +52,7 @@ def plot_loss_compare(
         )
     if out_dir is None:
         out_dir = os.path.join(
-            PROJECT_ROOT, f"{suffix}_compare_inverse_tandem_{inverse_arch}_{forward_arch}_FSR"
+            PROJECT_ROOT, f"{suffix}_compare_inverse_tandem_{inverse_arch}{output_tag}_{forward_arch}_FSR"
         )
 
     os.makedirs(os.path.join(out_dir, "img"), exist_ok=True)
@@ -153,6 +156,7 @@ def select_param_gap_cases(
     forward_arch="resnetmlp",
     inverse_arch="multibranch_resnet",
     suffix="v3",
+    inverse_output="linear",
     inverse_csv=None,
     tandem_csv=None,
     out_dir=None,
@@ -160,18 +164,20 @@ def select_param_gap_cases(
     top_k=8,
     data_dir=None,
 ):
+    output_tag = "" if inverse_output == "sigmoid" else f"_{inverse_output}"
     if inverse_csv is None:
         inverse_csv = os.path.join(
-            PROJECT_ROOT, f"{suffix}_inverse_{inverse_arch}_FSR", "csv", f"val_pred_params_{suffix}.csv"
+            PROJECT_ROOT, f"{suffix}_inverse_{inverse_arch}{output_tag}_FSR",
+            "csv", f"val_pred_params_{suffix}.csv",
         )
     if tandem_csv is None:
         tandem_csv = os.path.join(
-            PROJECT_ROOT, f"{suffix}_tandem_inverse_{inverse_arch}_{forward_arch}_FSR",
+            PROJECT_ROOT, f"{suffix}_tandem_inverse_{inverse_arch}{output_tag}_{forward_arch}_FSR",
             "csv", f"val_pred_params_{suffix}.csv",
         )
     if out_dir is None:
         out_dir = os.path.join(
-            PROJECT_ROOT, f"{suffix}_compare_inverse_tandem_{inverse_arch}_{forward_arch}_FSR"
+            PROJECT_ROOT, f"{suffix}_compare_inverse_tandem_{inverse_arch}{output_tag}_{forward_arch}_FSR"
         )
 
     os.makedirs(os.path.join(out_dir, "csv"), exist_ok=True)

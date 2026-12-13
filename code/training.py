@@ -342,10 +342,12 @@ def train_inverse(
     dropout=0.1,
     grad_clip=1.0,
     data_dir=None,
+    inverse_output="sigmoid",
 ):
     dataset = load_dataset(data_dir=data_dir)
     curve_input, description = get_inverse_curve_input(dataset, input_mode)
-    save_dir = os.path.join(PROJECT_ROOT, f"{suffix}_inverse_{inverse_arch}_FSR")
+    output_tag = "" if inverse_output == "sigmoid" else f"_{inverse_output}"
+    save_dir = os.path.join(PROJECT_ROOT, f"{suffix}_inverse_{inverse_arch}{output_tag}_FSR")
     ensure_dirs(save_dir)
 
     print("Loading data...")
@@ -374,7 +376,7 @@ def train_inverse(
     val_loader = DataLoader(TensorDataset(val_curve, val_target_curve, val_param),
                             batch_size=batch_size, shuffle=False)
 
-    model = build_inverse_model(inverse_arch, curve_input.shape[1], dropout=dropout).to(device)
+    model = build_inverse_model(inverse_arch, curve_input.shape[1], dropout=dropout, output_activation=inverse_output).to(device)
     forward_model, forward_path = load_frozen_forward_model(forward_arch, suffix, device)
     print(f"Total trainable parameters: {count_parameters(model)}")
     loss_fn = nn.MSELoss()
@@ -452,7 +454,7 @@ def train_inverse(
         if (epoch + 1) % 100 == 0 or epoch + 1 == epochs or epoch + 1 == epochs // 2:
             torch.save(model.state_dict(), os.path.join(save_dir, "model", f"inverse_{inverse_arch}_{epoch + 1}_{suffix}.pth"))
 
-    best_model = build_inverse_model(inverse_arch, curve_input.shape[1], dropout=dropout).to(device)
+    best_model = build_inverse_model(inverse_arch, curve_input.shape[1], dropout=dropout, output_activation=inverse_output).to(device)
     best_model.load_state_dict(torch.load(
         os.path.join(save_dir, "model", f"inverse_{inverse_arch}_best_{suffix}.pth"),
         map_location=device, weights_only=True,
@@ -510,6 +512,7 @@ def train_tandem(
     dropout=0.1,
     grad_clip=1.0,
     data_dir=None,
+    inverse_output="sigmoid",
 ):
     if tandem_epochs is None:
         tandem_epochs = total_epochs // 2
@@ -518,9 +521,10 @@ def train_tandem(
 
     dataset = load_dataset(data_dir=data_dir)
     inverse_curve_all, description = get_inverse_curve_input(dataset, input_mode)
+    output_tag = "" if inverse_output == "sigmoid" else f"_{inverse_output}"
     forward_dir = os.path.join(PROJECT_ROOT, f"{suffix}_forward_{forward_arch}_FSR")
-    inverse_dir = os.path.join(PROJECT_ROOT, f"{suffix}_inverse_{inverse_arch}_FSR")
-    save_dir = os.path.join(PROJECT_ROOT, f"{suffix}_tandem_inverse_{inverse_arch}_{forward_arch}_FSR")
+    inverse_dir = os.path.join(PROJECT_ROOT, f"{suffix}_inverse_{inverse_arch}{output_tag}_FSR")
+    save_dir = os.path.join(PROJECT_ROOT, f"{suffix}_tandem_inverse_{inverse_arch}{output_tag}_{forward_arch}_FSR")
     ensure_dirs(save_dir)
 
     scaler_path = os.path.join(forward_dir, "model", f"param_scaler_{suffix}.pkl")
@@ -586,7 +590,7 @@ def train_tandem(
             save_dir, suffix,
         )
 
-    inverse_model = build_inverse_model(inverse_arch, inverse_curve_all.shape[1], dropout=dropout).to(device)
+    inverse_model = build_inverse_model(inverse_arch, inverse_curve_all.shape[1], dropout=dropout, output_activation=inverse_output).to(device)
     inverse_model.load_state_dict(torch.load(inverse_init_path, map_location=device, weights_only=True))
     print(f"Loaded inverse init weights from: {inverse_init_path}")
 
@@ -718,7 +722,7 @@ def train_tandem(
         if (epoch + 1) % 100 == 0 or epoch + 1 == tandem_epochs:
             torch.save(inverse_model.state_dict(), os.path.join(save_dir, "model", f"tandem_inverse_{epoch + 1}_{suffix}.pth"))
 
-    best_model = build_inverse_model(inverse_arch, inverse_curve_all.shape[1], dropout=dropout).to(device)
+    best_model = build_inverse_model(inverse_arch, inverse_curve_all.shape[1], dropout=dropout, output_activation=inverse_output).to(device)
     best_model.load_state_dict(torch.load(
         os.path.join(save_dir, "model", f"tandem_inverse_best_{suffix}.pth"),
         map_location=device, weights_only=True,

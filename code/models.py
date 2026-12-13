@@ -192,6 +192,7 @@ class InverseMultiBranchResNet(nn.Module):
         fusion_hidden=256,
         num_res_blocks=4,
         dropout=0.1,
+        output_activation="sigmoid",
     ):
         super().__init__()
         if input_size % num_freq != 0:
@@ -219,12 +220,19 @@ class InverseMultiBranchResNet(nn.Module):
         self.res_blocks = nn.ModuleList([
             ResidualMLPBlock(fusion_hidden, dropout=dropout) for _ in range(num_res_blocks)
         ])
-        self.head = nn.Sequential(
+        head_layers = [
             nn.Linear(fusion_hidden, fusion_hidden // 2),
             nn.GELU(),
             nn.Linear(fusion_hidden // 2, output_size),
-            nn.Sigmoid(),
-        )
+        ]
+        # Section 5 of the paper uses a linear-output inverse model so that it
+        # can extrapolate beyond the training ranges.  Fig. 7's v3 model keeps
+        # the Sigmoid, which bounds the output to the scaler's [0, 1] range.
+        if output_activation == "sigmoid":
+            head_layers.append(nn.Sigmoid())
+        elif output_activation != "linear":
+            raise ValueError(f"Unsupported output_activation: {output_activation}")
+        self.head = nn.Sequential(*head_layers)
 
     def forward(self, x):
         features = []
@@ -238,8 +246,10 @@ class InverseMultiBranchResNet(nn.Module):
         return self.head(h)
 
 
-def build_inverse_model(arch, input_size, dropout=0.1):
+def build_inverse_model(arch, input_size, dropout=0.1, output_activation="sigmoid"):
     if arch == "mlp":
+        # The 0330 tandem MLP is linear by design (Section 5); the flag is
+        # irrelevant here because InverseMLP has no output activation.
         return InverseMLP(input_size=input_size, hidden_size=256, output_size=len(PARAM_KEYS))
     if arch == "multibranch_resnet":
         return InverseMultiBranchResNet(
@@ -249,6 +259,7 @@ def build_inverse_model(arch, input_size, dropout=0.1):
             fusion_hidden=256,
             num_res_blocks=4,
             dropout=dropout,
+            output_activation=output_activation,
         )
     raise ValueError(f"Unsupported inverse arch: {arch}")
 

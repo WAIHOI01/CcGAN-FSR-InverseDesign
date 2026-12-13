@@ -28,7 +28,12 @@ from models import (
 # ---------------------------------------------------------------------------
 PYCODE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(PYCODE_DIR, ".."))
-DEFAULT_DATA_DIR = os.path.join(PROJECT_ROOT, "FSR_dataset_0410")
+# The paper's filtered v3 model uses the 7,837-sample corpus. The submission
+# package stores it under dataset/filtered; the working repository keeps the
+# same samples in FSR_dataset_0326. dataset/full (14,967) is retained for the
+# earlier full-corpus comparison but is no longer the default.
+DATASET_FILTERED = os.path.join(PROJECT_ROOT, "dataset", "filtered")
+DEFAULT_DATA_DIR = DATASET_FILTERED if os.path.isdir(DATASET_FILTERED) else os.path.join(PROJECT_ROOT, "FSR_dataset_0326")
 
 
 # ---------------------------------------------------------------------------

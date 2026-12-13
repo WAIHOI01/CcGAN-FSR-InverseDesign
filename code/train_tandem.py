@@ -9,6 +9,8 @@ def main():
     parser.add_argument("--input_mode", choices=["s21_ar", "all"], default="all")
     parser.add_argument("--forward_arch", choices=["deeponet", "resnetmlp"], default="resnetmlp")
     parser.add_argument("--inverse_arch", choices=["mlp", "multibranch_resnet"], default="multibranch_resnet")
+    parser.add_argument("--inverse_output", choices=["sigmoid", "linear"], default="linear",
+                        help="output activation; default 'linear' (filtered v3), use 'sigmoid' for the old v3")
     parser.add_argument("--total_epochs", type=int, default=5000)
     parser.add_argument("--tandem_epochs", type=int, default=None)
     parser.add_argument("--inverse_init_epoch", type=int, default=None)
@@ -35,6 +37,7 @@ def main():
         sensitivity_curve_stride=opt.sensitivity_curve_stride,
         batch_size=opt.batch_size, lr=opt.lr, dropout=opt.dropout,
         grad_clip=opt.grad_clip, data_dir=opt.data_dir,
+        inverse_output=opt.inverse_output,
     )
 
 
